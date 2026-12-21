@@ -85,7 +85,7 @@ class Pill(QWidget):
         size = min(430, QFontMetrics(font(14)).horizontalAdvance(text) + 6)
         self.want = {"idle": 104, "listening": 236}.get(state, 74 + size)
         if state == "confirm":
-            self.want = max(400, min(520, 70 + size))
+            self.want = max(470, min(540, 70 + size))
         self.want_h = 104 if state == "confirm" else self.H
         self.timer.setInterval(16)
         self.update()
