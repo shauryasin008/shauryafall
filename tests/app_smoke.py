@@ -1,6 +1,7 @@
 """The whole app with Claude replaced by a stand-in: the mic button, overheard speech, the queue, Stop.
-Opens the microphone for a second; nothing is sent. Run: python -m tests.app_smoke"""
+Opens the microphone for a second; nothing is sent. Run: python -m tests.app_smoke [nvidia]"""
 import os
+import sys
 import time
 
 from PySide6.QtWidgets import QApplication
@@ -10,7 +11,7 @@ import shauryafall.__main__ as m
 qt = QApplication([])
 m.Settings.put = lambda self, k, v: self.__setitem__(k, v)
 m.App._warm_brain = m.App._warm = lambda self: None
-app = m.App(qt)
+app = m.App(qt, engine=sys.argv[1] if len(sys.argv) > 1 else "claude")
 app.s.update(consent=True, speak=False)
 sent = []
 app.brain.send = sent.append

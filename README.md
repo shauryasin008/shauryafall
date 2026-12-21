@@ -8,7 +8,7 @@ Talk to your Windows PC. AI moves the arrow.
 2. The first start asks for a free key from [build.nvidia.com](https://build.nvidia.com/settings/api-keys). Paste it. Use your own key, never someone else's.
 3. It downloads the speech model by itself (about 500 MB, one time) and is ready.
 
-The model is Nemotron 3.5 Super VL. It is NVIDIA's trial service: it has a speed limit, its terms are for trying things out, and it can make more mistakes than Claude.
+The model is Nemotron 3.5 Super VL. It is NVIDIA's trial service: it has a speed limit, its terms are for trying things out, and it is slower and makes more mistakes than Claude. When NVIDIA cannot take pictures, the app says so and works from button names only.
 
 **With Claude instead:** install [Claude Code](https://claude.com/claude-code), sign in, and choose "Use my Claude plan instead" on the first start. There is no API key; it uses your plan's normal limits.
 

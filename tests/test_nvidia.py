@@ -10,7 +10,7 @@ from mcp.server.fastmcp import FastMCP, Image
 from PIL import Image as Pic
 
 from shauryafall import nvidia
-from shauryafall.nvidia import NvidiaBrain, check_key, small
+from shauryafall.nvidia import NvidiaBrain, check_key, right_id, small
 
 
 class Fake:
@@ -55,18 +55,31 @@ def rig():
     Pic.new("RGB", (64, 40)).save(buf, "JPEG")
 
     @mcp.tool(structured_output=False)
+    async def look() -> str:
+        """Look."""
+        return "looked"
+
+    @mcp.tool(structured_output=False)
     async def click(what: str, element: str = "", x: int | None = None) -> list:
         """Click."""
         clicks.append(element)
+        if element == "covered":
+            C.win = 3
+            raise ValueError("The screen changed.")
         if element == "bad":
             raise ValueError("That control is gone.")
         return ["Clicked.\nControls in the front window (id):\ne1 button", Image(data=buf.getvalue(), format="jpeg")]
 
     class C:
         stop = threading.Event()
+        els, win = {}, 1
+
+        @classmethod
+        def front(cls): return cls.win, "x.exe", "X"
 
     class S:
-        pass
+        @staticmethod
+        async def _run(fn, *a): return fn(*a)
     S.mcp, S.c = mcp, C
     b = NvidiaBrain(S, {}, lambda t: None, lambda *a: done.append(a), url=f.url, key="k")
     b.waits = (0.05, 0.05)
@@ -87,7 +100,7 @@ def test_uses_tools_then_answers(rig):
     b.send("go")
     assert wait()[0] == ("go", "All done.", False, 0)
     assert clicks == ["e1", "bad"]
-    tool = f.seen[0][1]["tools"][0]["function"]["parameters"]
+    tool = next(t["function"] for t in f.seen[0][1]["tools"] if t["function"]["name"] == "click")["parameters"]
     assert tool["properties"]["x"] == {"type": "integer"} and tool["required"] == ["what"]
     last = f.seen[-1][1]["messages"]
     assert last[-1]["role"] == "tool" and "control is gone" in last[-1]["content"]
@@ -159,3 +172,66 @@ def test_works_from_names_while_pictures_are_refused(rig):
     assert wait()[0][1] == "ok"
     assert clicks == ["e1", "e2"]                      # never by place while it cannot see
     assert not any(isinstance(m["content"], list) for _, q in f.seen[2:] for m in q["messages"])
+
+
+def many(*args):
+    return 200, {"content": None, "tool_calls": [
+        call("click", _id=f"c{i}", **a)[1]["tool_calls"][0] for i, a in enumerate(args)]}
+
+
+def test_wrong_id_is_put_right():
+    els = {i: type("E", (), {"name": n}) for i, n in
+           {"e1": "Seven", "e2": "Four", "e3": "Name", "e4": "", "e5": "Save", "e6": "Save as", "e7": "OK", "e8": "OK",
+            "e9": "Display is 0", "e10": "Calculator"}.items()}
+    assert right_id(els, "e1", "Four") == ("e2", None)
+    assert right_id(els, "e2", "Four") == ("e2", None)
+    assert right_id(els, "e3", "Click the name box") == ("e3", None)
+    assert right_id(els, "e4", "Unlabelled icon") == ("e4", None)
+    assert right_id(els, "e99", "Four") == ("e99", None)
+    assert right_id(els, "e8", "OK") == ("e8", None)
+    assert right_id(els, "e9", "Focus calculator display") == ("e9", None)
+    got, why = right_id(els, "e1", "Press the save as button")
+    assert got is None and "e6" in why
+
+
+def test_steps_after_a_failed_one_do_not_run(rig):
+    f, b, clicks, wait = rig
+    f.script = [many({"what": "a", "element": "e1"}, {"what": "b", "element": "bad"}, {"what": "c", "element": "e3"})]
+    b.send("go")
+    wait()
+    assert clicks == ["e1", "bad"]
+
+
+def test_no_steps_in_a_window_that_popped_up(rig):
+    f, b, clicks, wait = rig
+    real = b._ask
+
+    async def ask(http, msgs):
+        m = await real(http, msgs)
+        if len(f.seen) == 2:
+            b.srv.c.win = 2                 # the user switches while the model is thinking
+        return m
+    b._ask = ask
+    f.script = [call("click", what="a", element="e1"),
+                many({"what": "b", "element": "e2"}, {"what": "c", "element": "e3"}), call("click", what="d", element="e4")]
+    b.send("go")
+    wait()
+    assert clicks == ["e1", "e4"]
+
+
+def test_a_stuck_request_gets_a_second_try(rig):
+    f, b, _, wait = rig
+    b.patience = 0.2
+    f.script = [4, (200, {"content": "quick"})]
+    t = time.time()
+    b.send("go")
+    assert wait()[0][1] == "quick" and time.time() - t < 2 and len(f.seen) == 2
+
+
+def test_a_window_that_covers_a_step_is_reported(rig):
+    f, b, _, wait = rig
+    f.script = [call("click", what="a", element="covered")]
+    b.send("go")
+    wait()
+    note = f.seen[-1][1]["messages"][-1]["content"]
+    assert "screen changed" in note and "switch_window" in note and "looked" in note

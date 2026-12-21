@@ -23,13 +23,19 @@ MAX_IMAGE = 130_000        # bytes; bigger pictures may be refused when sent inl
 EXTRA = """
 
 Your tools are called look, click, type, press, scroll, drag, open, switch_window, point and wait.
-Use one tool at a time and read its result before the next one. Never say a step is done unless the newest screenshot shows it.
+Copy each element id from the newest list, from the line that has the name you want.
+To enter numbers or text, click the place once and use type, not one button after another. In Calculator just type, such as 12*3=.
+The list shows only the window in front. If the task names or needs another window, use switch_window with part of its title (or open for an app) before you say it cannot be found. Never say a step is done unless the newest screenshot shows it.
 x and y are pixels in the newest screenshot, counted from its top left corner.
 How to judge a [heard] message: an instruction to do something on a PC (open, type, write, press, search, play, close, clear...), in any language or mix, IS a request to you, so do it. Narration, small talk, news, lyrics or a video host talking to an audience is not.
 [heard] "Notepad kholo aur hello likho" -> do it. [heard] "ab isko band karke Chrome kholo" -> do it.
 [heard] "Hey guys, don't forget to subscribe" -> IGNORE. [heard] "haan bhai, kal milte hain" -> IGNORE."""
 BLIND = ("No screenshot is available now: NVIDIA cannot take pictures at the moment. Work only from the list of controls, "
          "by element id. If that list is not enough for the task, stop and say so.")
+
+
+LIST = "\nControls in the front window"
+FREE = ("look", "wait", "open", "switch_window", "point")     # these do not act on the window in front
 
 
 class ApiError(Exception):
@@ -98,6 +104,28 @@ def small(jpg):
     return jpg
 
 
+def right_id(els, element, what):
+    """This model often names the right control but sends another one's id.
+    Returns (id to use, None) or (None, why not). `els` maps id -> control with a .name."""
+    def words(t):
+        return " " + " ".join(re.findall(r"\w+", t.lower())) + " "
+    if element not in els or not words(what).strip():
+        return element, None                 # the click itself explains a bad id
+    want, name = words(what), words(els[element].name)
+    if name == want:
+        return element, None
+    same = [i for i, e in els.items() if words(e.name) == want]
+    if len(same) == 1:
+        return same[0], None                 # it asked for exactly this one, by name
+    if any(len(w) > 2 and f" {w} " in want for w in name.split()):
+        return element, None                 # described in other words, but this one
+    named = [i for i, e in els.items() if words(e.name).strip() and words(e.name) in want]
+    if named or same:
+        i = (same or sorted(named, key=lambda i: -len(els[i].name)))[0]
+        return None, f"Not clicked: {element} is {els[element].name!r}, but you described {els[i].name!r}, which is {i}."
+    return element, None
+
+
 class NvidiaBrain(Brain):
     def __init__(self, server, settings, on_text, on_done, url=URL, key=None):
         super().__init__(server, settings, on_text, on_done)
@@ -105,6 +133,7 @@ class NvidiaBrain(Brain):
         self.past, self.tools, self.task, self.loop = [], None, None, None
         self.turn, self.plain = 0, False
         self.waits = (3, 8, 20)
+        self.patience = 10             # seconds before a second try joins a slow one
         self.blind_until = 0.0         # NVIDIA is refusing pictures until about then
 
     def warm(self):
@@ -156,7 +185,7 @@ class NvidiaBrain(Brain):
                 "name": t.name, "description": t.description, "parameters": simple(t.inputSchema)}}
                 for t in await self.srv.mcp.list_tools()]
         msgs = [{"role": "system", "content": PROMPT + EXTRA}, *self.past, {"role": "user", "content": text}]
-        nudged = False
+        nudged, front = False, await self._window()
         async with httpx.AsyncClient(timeout=httpx.Timeout(120, connect=15)) as http:
             for _ in range(MAX_STEPS):
                 m = await self._ask(http, msgs)
@@ -171,11 +200,29 @@ class NvidiaBrain(Brain):
                 if said:
                     self.on_text(said)
                 msgs.append({"role": "assistant", "content": said, "tool_calls": calls})
-                picture = None
+                picture, stop, first = None, "", len(msgs)
                 for c in calls:
-                    note, img = await self._use(c["function"])
-                    picture = img or picture
+                    note = stop
+                    if not stop and c["function"]["name"] not in FREE and await self._window() != front:
+                        # The user or an app brought up another window: these steps were not meant for it.
+                        note, img = await self._covered()
+                        picture = img or picture
+                        stop = "Not done: an earlier step did not work."
+                    elif not stop:
+                        note, img = await self._use(c["function"])
+                        picture = img or picture
+                        if self.failed:
+                            stop = "Not done: an earlier step did not work."
+                            if await self._window() != front:
+                                more, img = await self._covered()
+                                note, picture = f"{note}\n{more}", img or picture
+                        elif c["function"]["name"] in FREE:
+                            front = await self._window()
                     msgs.append({"role": "tool", "tool_call_id": c["id"], "content": note})
+                front = await self._window()
+                lists = [m for m in msgs[first:] if LIST in m["content"]]
+                for m in lists[:-1]:             # one list is enough, the newest
+                    m["content"] = m["content"].split(LIST)[0]
                 if picture:
                     self._forget_old(msgs)
                 if picture and self.blind:
@@ -208,15 +255,29 @@ class NvidiaBrain(Brain):
             if m["role"] == "user" and isinstance(m["content"], list):
                 m["content"] = "(An older screenshot was here.)"
             elif m["role"] == "tool":
-                m["content"] = m["content"].split("\nControls in the front window")[0][:400]
+                m["content"] = m["content"].split(LIST)[0][:400]
+
+    async def _window(self):
+        return (await self.srv._run(self.srv.c.front))[0]
+
+    async def _covered(self):
+        now, img = await self._use({"name": "look"})
+        return ("Not done: another window came to the front. If it is not the one for this task, "
+                "use switch_window to go back, then carry on.\n" + now), img
 
     async def _use(self, fn):
+        self.failed = True
         try:
             args = json.loads(fn.get("arguments") or "{}")
             args = {k: v for k, v in args.items() if v is not None}
             if self.blind and {"x", "y", "x1", "y1"} & set(args):
                 return "You cannot see the screen now, so x and y are not allowed. Use an element id.", None
+            if fn["name"] == "click" and args.get("element"):
+                args["element"], why = right_id(dict(self.srv.c.els), args["element"], str(args.get("what", "")))
+                if why:
+                    return why, None
             got = await self.srv.mcp.call_tool(fn["name"], args)
+            self.failed = False
         except asyncio.CancelledError:
             raise
         except Exception as e:
@@ -226,14 +287,37 @@ class NvidiaBrain(Brain):
         img = next((base64.b64decode(p.data) for p in got if p.type == "image"), None)
         return note or "Done.", img
 
+    async def _post(self, http, body):
+        """NVIDIA's queue now and then holds one request for a minute while others pass.
+        So when one is slow, send a second and take whichever answers first."""
+        def go():
+            return asyncio.ensure_future(http.post(
+                self.url, headers={"Authorization": f"Bearer {self.key or load_key()}"}, json=body))
+        tries = [go()]
+        try:
+            done, _ = await asyncio.wait(tries, timeout=self.patience)
+            if not done:
+                tries.append(go())
+            left, last = set(tries), None
+            while left:
+                done, left = await asyncio.wait(left, return_when=asyncio.FIRST_COMPLETED)
+                for t in done:
+                    last = t
+                    if not t.exception() and t.result().status_code == 200:
+                        return t.result()
+            return last.result()
+        finally:
+            for t in tries:
+                t.cancel()
+
     async def _ask(self, http, msgs):
         body = {"model": MODEL, "messages": msgs, "tools": self.tools, "tool_choice": "auto",
-                "temperature": 0.2, "max_tokens": 2048}
+                "temperature": 0.6, "max_tokens": 4096}
         for wait in (*self.waits, None):
             if not self.plain:
-                body["chat_template_kwargs"] = {"enable_thinking": False}     # quicker answers
+                body["chat_template_kwargs"] = {"enable_thinking": True}      # without it, it presses wrong buttons
             try:
-                r = await http.post(self.url, headers={"Authorization": f"Bearer {self.key or load_key()}"}, json=body)
+                r = await self._post(http, body)
             except httpx.HTTPError:
                 status, text = 599, "Could not reach NVIDIA. Check the internet connection."
             else:
@@ -248,7 +332,7 @@ class NvidiaBrain(Brain):
                         self._go_blind(msgs)
                         continue
                     if status in (400, 422) and not self.plain:
-                        self.plain = True              # this server may not know the quick setting
+                        self.plain = True              # this server may not know that setting
                         body.pop("chat_template_kwargs")
                         continue
             if wait is None or (status != 429 and status < 500):
