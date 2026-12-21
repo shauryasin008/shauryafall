@@ -59,13 +59,12 @@ app.pill.clicked.emit()
 assert not app.box.isVisible() and not app.s["show_chat"]          # hidden means hidden
 app.pill.set("idle")
 if app.engine == "claude":
-    app._choose("model", "claude-opus-4-6")
+    app._choose("model", "claude-opus-4-7")
     app._choose("effort", "xhigh")
     app._fill_menu()
     subs = {a.text(): a.menu() for a in app.menu.actions() if a.menu()}
-    assert list(subs) == ["Claude model: Opus 4.6", "Effort: High"], list(subs)
-    assert [a.text() for a in subs["Effort: High"].actions() if not a.isEnabled()] == ["Extra high"]
-    assert app.pill.text == "Opus 4.6, high effort", app.pill.text
+    assert list(subs) == ["Claude model: Opus 4.7", "Effort: Extra high"], list(subs)
+    assert app.pill.text == "Opus 4.7, extra high effort", app.pill.text
 app._finished(m.HEARD + "blah", "IGNORE", False, 0)
 spin()
 assert app.box.count == n + 4 and app.pill.state == "idle"

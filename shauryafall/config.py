@@ -2,7 +2,7 @@
 import json
 from pathlib import Path
 
-from .models import OLD
+from .models import DEFAULT, EFFORTS, known
 
 HOME = Path.home() / ".shauryafall"
 FILE = HOME / "settings.json"
@@ -13,7 +13,7 @@ DEFAULTS = {
     "front_window_only": False,  # black out everything but the window in front
     "ask_less": False,         # True: ask only for money, deleting, installing, access and private details
     "speak": False,          # replies are text; the menu can turn a voice on
-    "model": "claude-sonnet-5-5",
+    "model": DEFAULT,
     "effort": "low",           # how hard Claude thinks; low saves the most tokens
     "show_chat": True,         # False: the chat window never appears, not even on a click
     "whisper": "small",
@@ -28,7 +28,9 @@ class Settings(dict):
             self.update(json.loads(FILE.read_text("utf-8")))
         except (OSError, ValueError):
             pass
-        self["model"] = OLD.get(self["model"], self["model"])
+        self["model"] = known(self["model"])
+        if self["effort"] not in dict(EFFORTS):
+            self["effort"] = "low"
 
     def put(self, key, value):
         self[key] = value

@@ -10,7 +10,6 @@ from collections import deque
 from pathlib import Path
 
 from .config import HOME
-from .models import effort_for
 
 PROMPT = """You are Shaurya Fall, a quick assistant that operates the user's Windows PC.
 You see and act only through the fall tools.
@@ -68,7 +67,7 @@ class Brain:
         model, effort = self.runs
         self.p = p = subprocess.Popen(
             [exe, "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
-             "--model", model, *(["--effort", effort] if effort else []), "--tools", "", "--strict-mcp-config",
+             "--model", model, "--effort", effort, "--tools", "", "--strict-mcp-config",
              "--mcp-config", str(cfg), "--allowedTools", "mcp__fall", "--setting-sources", "",
              "--disable-slash-commands", "--no-session-persistence", "--system-prompt-file", str(prompt)],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, cwd=HOME, env=env,
@@ -77,7 +76,7 @@ class Brain:
         threading.Thread(target=self.err.extend, args=(p.stderr,), daemon=True).start()
 
     def _want(self):
-        return self.s["model"], effort_for(self.s["model"], self.s.get("effort", "low"))
+        return self.s["model"], self.s.get("effort", "low")
 
     def warm(self):
         """Have Claude running and ready, with the model and effort chosen now."""

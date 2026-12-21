@@ -15,7 +15,7 @@ from .brain import HEARD, Brain
 from .chat import Chat
 from .config import HOME, Settings
 from .control import Control
-from .models import EFFORTS, MODELS, effort_for, efforts, model_name
+from .models import EFFORTS, MODELS, effort_name, model_name
 from .nvidia import NvidiaBrain
 from .server import Server
 from .setup import Setup, choose
@@ -383,11 +383,9 @@ class App(QObject):
                     head.setEnabled(False)
                     last = family
                 toggle(sub, label, now == name, lambda _=0, n=name: self._choose("model", n))
-            on, ok = effort_for(now, self.s["effort"]), efforts(now)
-            sub = m.addMenu("Effort: " + (dict(EFFORTS)[on].split(":")[0] if on else "not used by this model"))
+            sub = m.addMenu("Effort: " + effort_name(self.s["effort"]))
             for name, label in EFFORTS:
-                toggle(sub, label, on == name, lambda _=0, n=name: self._choose("effort", n))
-                sub.actions()[-1].setEnabled(name in ok)
+                toggle(sub, label, self.s["effort"] == name, lambda _=0, n=name: self._choose("effort", n))
         m.addSeparator()
         m.addAction("Forget this conversation", self._forget)
         m.addAction("Quit", self.quit)
@@ -401,8 +399,7 @@ class App(QObject):
         self.s.put(key, value)
         if self.brain.busy:
             return self._state("working", "From the next task on")
-        effort = effort_for(self.s["model"], self.s["effort"])
-        self.pill.set("done", model_name(self.s["model"]) + (f", {dict(EFFORTS)[effort].split(':')[0].lower()} effort" if effort else ""))
+        self.pill.set("done", f"{model_name(self.s['model'])}, {effort_name(self.s['effort']).lower()} effort")
         self.rest.start(2500)
         threading.Thread(target=self._warm_brain, daemon=True).start()
 

@@ -1,22 +1,16 @@
 import threading
 
 from shauryafall import brain, config
-from shauryafall.models import EFFORTS, MODELS, OLD, effort_for
-
-
-def test_effort_fits_the_model():
-    assert effort_for("claude-opus-5-6", "xhigh") == "xhigh"
-    assert effort_for("claude-opus-4-6", "xhigh") == "high"
-    assert effort_for("claude-haiku-4-5", "max") is None
-    assert effort_for("claude-sonnet-5-5", "nonsense") == "low"
-    assert set(OLD.values()) <= {m[0] for m in MODELS}
-    assert all(effort_for(m[0], e) in (e, "high", None) for m in MODELS for e, _ in EFFORTS)
+from shauryafall.models import DEFAULT, MODELS, known
 
 
 def test_old_setting_becomes_an_exact_version(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "FILE", tmp_path / "s.json")
-    config.FILE.write_text('{"model": "sonnet"}', "utf-8")
-    assert config.Settings()["model"] == "claude-sonnet-5-5"
+    for old in ("sonnet", "claude-haiku-5-5"):          # a short name, and a model that was dropped
+        config.FILE.write_text(f'{{"model": "{old}", "effort": "?"}}', "utf-8")
+        s = config.Settings()
+        assert (s["model"], s["effort"]) == (DEFAULT, "low")
+    assert all(known(m[0]) == m[0] for m in MODELS)
 
 
 class P:
