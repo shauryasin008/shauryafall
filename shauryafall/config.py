@@ -5,7 +5,8 @@ from pathlib import Path
 HOME = Path.home() / ".shauryafall"
 FILE = HOME / "settings.json"
 DEFAULTS = {
-    "consent": False,          # the user agreed that the screen goes to Claude
+    "consent": False,          # the user agreed that the screen goes to the engine below
+    "engine": None,            # "claude" or "nvidia"; None = ask on the first start
     "mode": "do",              # "do" acts, "show" only points
     "front_window_only": False,  # black out everything but the window in front
     "speak": False,          # replies are text; the menu can turn a voice on

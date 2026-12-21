@@ -106,6 +106,8 @@ class Control:
         self.stop, self.front_only = stop, front_only
         self.scale, self.origin = 1.0, (0, 0)
         self.els: dict[str, El] = {}
+        self.ids: dict[tuple, str] = {}     # (type, name, place) -> id
+        self.next_id = 0
         self.last_esc = 0.0       # when we pressed Esc ourselves
         self.apps: dict[str, str] | None = None
         self.uia = None
@@ -256,7 +258,12 @@ class Control:
             if not enabled or (not name and kind not in ("textbox", "document")):
                 continue
             n += 1
-            self.els[f"e{n}"] = El(e, kind, re.sub(r"\s+", " ", name)[:80], rect, pw)
+            name = re.sub(r"\s+", " ", name)[:80]
+            key = (h, kind, name, rect)
+            if key not in self.ids:
+                self.next_id += 1
+                self.ids[key] = f"e{self.next_id}"
+            self.els[self.ids[key]] = El(e, kind, name, rect, pw)
             if n >= 160:
                 break
 
@@ -283,10 +290,13 @@ class Control:
             try:
                 r = el.com.CurrentBoundingRectangle
                 rect = (r.left, r.top, r.right, r.bottom)
+                now = re.sub(r"\s+", " ", el.com.CurrentName or "").strip()[:80]
             except Exception:
                 raise ControlError("That control is gone. Call look again.") from None
             if rect[2] <= rect[0]:
                 raise ControlError("That control is not visible now. Call look again.")
+            if now != el.name:
+                raise ControlError(f"That control now says {now!r}. Call look again.")
             px, py = self._mid(rect)
             label, com, kind = el.name, el.com, el.kind
         elif x is not None and y is not None:

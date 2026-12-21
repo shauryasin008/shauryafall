@@ -1,15 +1,18 @@
 # Shaurya Fall
 
-Talk to your Windows PC. Claude moves the arrow.
+Talk to your Windows PC. AI moves the arrow.
 
-It uses the Claude Code app you are already signed in to, so there is no API key. It does use your Claude plan's normal limits.
+## Start (free, with NVIDIA)
 
-## Start
+1. Download `ShauryaFallSetup.exe` from the [latest release](../../releases/latest) and double-click it. Windows may say "unknown publisher", because the app is not signed: choose **More info**, then **Run anyway**, only if you got it from this page.
+2. The first start asks for a free key from [build.nvidia.com](https://build.nvidia.com/settings/api-keys). Paste it. Use your own key, never someone else's.
+3. It downloads the speech model by itself (about 500 MB, one time) and is ready.
 
-1. Install [Claude Code](https://claude.com/claude-code) and sign in. Install uv: `winget install astral-sh.uv`
-2. Double-click `Shaurya Fall.cmd`. The first start downloads the speech model (about 500 MB).
+The model is Nemotron 3.5 Super VL. It is NVIDIA's trial service: it has a speed limit, its terms are for trying things out, and it can make more mistakes than Claude.
 
-To make a real app with a Desktop shortcut: `uv sync`, then `uv run python build.py`. It goes in your user folder, under `ShauryaFall`.
+**With Claude instead:** install [Claude Code](https://claude.com/claude-code), sign in, and choose "Use my Claude plan instead" on the first start. There is no API key; it uses your plan's normal limits.
+
+**From source:** install uv (`winget install astral-sh.uv`), then double-click `Shaurya Fall.cmd`.
 
 | Do this | What happens |
 |---|---|
@@ -27,25 +30,28 @@ If another app owns Ctrl+Space, it uses Ctrl+Shift+Space. The pill tells you whi
 
 ## Safety and privacy
 
-- While it works, pictures of your main screen, button names and your request go to Claude (Anthropic). "Share only the window in front" blacks out the rest.
+- While it works, pictures of your main screen, button names and your request go to the AI you chose: NVIDIA, or Claude (Anthropic). "Share only the window in front" blacks out the rest.
 - Your voice is turned into text on this PC. The recording is not sent.
-- With the mic on, everything it hears is turned into text here and the text goes to Claude, which ignores what is not meant for it. That uses a little of your plan, and it can misjudge. Turn the mic off near videos, calls and other people.
+- With the mic on, everything it hears is turned into text here and the text goes to the AI, which ignores what is not meant for it. That uses a little of your plan, and it can misjudge. Turn the mic off near videos, calls and other people.
 - It asks before clicks and keys that look like sending, deleting, buying, installing or approving, and before anything in a terminal, code editor or the Claude app. This check goes by names and words, so it can miss an unlabelled button. Watch it work.
 - It never types in password boxes, and blacks them out of the pictures, when Windows reports them as password boxes.
-- Claude gets only the screen tools in `server.py`: no files, no shell. They listen on this PC only, behind a random token.
+- Your NVIDIA key is encrypted by Windows for your user account and is only sent to NVIDIA.
+- The AI gets only the screen tools in `server.py`: no files, no shell. They listen on this PC only, behind a random token.
 
 ## Limits
 
 - Main monitor only.
 - It cannot control windows running as administrator.
-- Claude has its own arrow and presses most things without touching your pointer. A few things have no such way (right-clicks, dragging, games, some drawn-on screens). For those it borrows your mouse for a moment, then puts it back.
+- The AI has its own arrow and presses most things without touching your pointer. A few things have no such way (right-clicks, dragging, games, some drawn-on screens). For those it borrows your mouse for a moment, then puts it back.
 
 ## Code
 
 | File | Job |
 |---|---|
 | `shauryafall/brain.py` | Runs Claude |
-| `shauryafall/server.py` | The tools Claude can use |
+| `shauryafall/nvidia.py` | Runs NVIDIA's model |
+| `shauryafall/setup.py` | First-start window |
+| `shauryafall/server.py` | The tools the AI can use |
 | `shauryafall/control.py` | Screen, mouse, keyboard |
 | `shauryafall/safety.py` | When to ask you first |
 | `shauryafall/voice.py` | Speech to text |

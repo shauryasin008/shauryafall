@@ -15,7 +15,9 @@ from .brain import HEARD, Brain
 from .chat import Chat
 from .config import HOME, Settings
 from .control import Control
+from .nvidia import NvidiaBrain
 from .server import Server
+from .setup import Setup, choose
 from .ui import Arrow, Pill, paint_logo
 from .voice import Voice
 
@@ -55,15 +57,16 @@ class App(QObject):
     s_done = Signal(str, str, bool, int)
     s_over = Signal(str)
 
-    def __init__(self, qt):
+    def __init__(self, qt, settings=None, engine="claude"):
         super().__init__()
-        self.qt, self.s = qt, Settings()
+        self.qt, self.s, self.engine = qt, settings or Settings(), engine
+        self.who = "NVIDIA" if engine == "nvidia" else "Claude"
         self.pill, self.arrow, self.box = Pill(), Arrow(), Chat()
         self.stop_flag = threading.Event()
         self.control = Control(self.stop_flag, lambda: self.s["front_window_only"])
         self.server = Server(self.control, self, self.s)
         self.server.start()
-        self.brain = Brain(self.server, self.s, self._says, self._finished)
+        self.brain = (NvidiaBrain if engine == "nvidia" else Brain)(self.server, self.s, self._says, self._finished)
         self.voice = Voice(self.s, self.s_level.emit)
         self.sender = ThreadPoolExecutor(1)
         self.asking, self.talking, self.escs, self.tts, self.t0 = None, False, [], None, 0.0
@@ -111,8 +114,14 @@ class App(QObject):
         return t
 
     def _warm(self):
+        first = not (HOME / "models").exists()
         try:
+            if first:
+                time.sleep(0.8)
+                self.s_state.emit("thinking", "Setting up speech, one time (500 MB). You can already type.")
             self.voice.load()
+            if first and not self.brain.busy:
+                self.s_state.emit("ready", "")
         except Exception as e:
             self.s_state.emit("error", f"Speech model did not load: {e}")
 
@@ -121,10 +130,13 @@ class App(QObject):
             if QMessageBox.question(None, "Shaurya Fall", CONSENT) != QMessageBox.Yes:
                 return self.quit()
             self.s.put("consent", True)
+        self._welcome()
+        threading.Thread(target=self._warm_brain, daemon=True).start()
+
+    def _welcome(self):
         k = self.hot.name
         self.pill.set("done", f"Turn on the mic, or hold {k}." if k else "Turn on the mic, or click me to chat.")
         self.rest.start(6000)
-        threading.Thread(target=self._warm_brain, daemon=True).start()
 
     def _warm_brain(self):
         try:
@@ -151,6 +163,8 @@ class App(QObject):
 
     # ---- window thread ---------------------------------------------------
     def _state(self, name, text):
+        if name == "ready":
+            return self._welcome()
         if not self.asking and not self.talking:
             self.rest.stop()
             self.pill.set(name, text)
@@ -238,7 +252,7 @@ class App(QObject):
             if not self.s.get("mic_note"):
                 self.s.put("mic_note", True)
                 self.box.add("The mic is on until you turn it off. Everything I hear is turned into text on this PC, "
-                             "and the text goes to Claude, videos and other people included. Each one uses a little "
+                             f"and the text goes to {self.who}, videos and other people included. Each one uses a little "
                              "of your plan.", "it")
                 self.box.peek(self.pill, 14000)
         if not self.brain.busy:
@@ -341,9 +355,12 @@ class App(QObject):
         toggle(m, "Share only the window in front", self.s["front_window_only"],
                lambda on: self.s.put("front_window_only", on))
         toggle(m, "Speak replies", self.s["speak"], lambda on: self.s.put("speak", on))
-        sub = m.addMenu("Claude model")
-        for name, label in (("haiku", "Haiku: fastest"), ("sonnet", "Sonnet: balanced"), ("opus", "Opus: smartest")):
-            toggle(sub, label, self.s["model"] == name, lambda _=0, n=name: self._model(n))
+        if self.engine == "nvidia":
+            m.addAction("Change NVIDIA key", lambda: Setup().exec())
+        else:
+            sub = m.addMenu("Claude model")
+            for name, label in (("haiku", "Haiku: fastest"), ("sonnet", "Sonnet: balanced"), ("opus", "Opus: smartest")):
+                toggle(sub, label, self.s["model"] == name, lambda _=0, n=name: self._model(n))
         m.addSeparator()
         m.addAction("Forget this conversation", self._forget)
         m.addAction("Quit", self.quit)
@@ -378,6 +395,10 @@ def selftest():
     print("controls ready, windows:", len(c.windows()), "| controls read:", len(srv.pool.submit(c.look).result(20)[1]))
     v = Voice(s, lambda _: None)
     v.text(np.random.default_rng(0).normal(0, 0.05, 32000).astype("float32"))
+    if "--offline" in sys.argv:             # a build machine has no microphone and no key
+        import win32crypt  # noqa: F401
+        print("SELFTEST PASS (offline)", flush=True)
+        return 0
     v.start()
     time.sleep(0.4)
     print("speech model ready, mic samples:", len(v.stop()))
@@ -404,7 +425,11 @@ def main():
     if not lock.tryLock(100):
         QMessageBox.information(None, "Shaurya Fall", "Shaurya Fall is already running.")
         return 0
-    app = App(qt)  # noqa: F841
+    settings = Settings()
+    engine = choose(settings)
+    if not engine:
+        return 0
+    app = App(qt, settings, engine)  # noqa: F841
     code = qt.exec()
     lock.unlock()
     # Leave at once: worker threads must not outlive the windows they talk to.
