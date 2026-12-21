@@ -5,7 +5,7 @@ import time
 from collections import deque
 
 from PySide6.QtCore import QPointF, QRectF, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QFont, QFontMetrics, QGuiApplication, QLinearGradient, QPainter, QPainterPath, QPen
+from PySide6.QtGui import QColor, QFont, QFontMetrics, QGuiApplication, QLinearGradient, QPainter, QPainterPath, QPen, QRadialGradient
 from PySide6.QtWidgets import QWidget
 
 INK, PAPER, MUTE = QColor(18, 20, 24, 244), QColor("#F4F1EA"), QColor("#9BA1AB")
@@ -27,8 +27,13 @@ def hide_from_capture(widget):
 
 def arrow_path(s=1.0):
     p = QPainterPath()
-    for i, (x, y) in enumerate([(0, 0), (0, 21), (5.6, 16.2), (9.4, 24.6), (13.2, 22.9), (9.5, 14.8), (16.8, 14.2)]):
-        (p.lineTo if i else p.moveTo)(x * s, y * s)
+    p.moveTo(0, 0)
+    p.lineTo(7.4 * s, 20.5 * s)
+    p.quadTo(8.6 * s, 22.6 * s, 9.9 * s, 20.4 * s)
+    p.lineTo(12.6 * s, 13.6 * s)
+    p.quadTo(12.9 * s, 12.9 * s, 13.6 * s, 12.6 * s)
+    p.lineTo(20.4 * s, 9.9 * s)
+    p.quadTo(22.6 * s, 8.6 * s, 20.5 * s, 7.4 * s)
     p.closeSubpath()
     return p
 
@@ -62,6 +67,7 @@ class Pill(QWidget):
     clicked = Signal()
     menu = Signal(object)
     answered = Signal(bool)
+    mic = Signal()
     H = 48
 
     def __init__(self):
@@ -69,7 +75,8 @@ class Pill(QWidget):
         self.setAttribute(Qt.WA_TranslucentBackground)
         self.setAttribute(Qt.WA_ShowWithoutActivating)
         self.levels = deque([0.0] * 26, 26)
-        self.w, self.h_ = 104.0, float(self.H)
+        self.on = False         # always listening
+        self.w, self.h_ = 152.0, float(self.H)
         self.anchor = None      # bottom centre, moved by dragging
         self.grab_at = None
         self.timer = QTimer(self)
@@ -83,7 +90,7 @@ class Pill(QWidget):
     def set(self, state, text="", detail=""):
         self.state, self.text, self.detail = state, text, detail
         size = min(430, QFontMetrics(font(14)).horizontalAdvance(text) + 6)
-        self.want = {"idle": 104, "listening": 236}.get(state, 74 + size)
+        self.want = {"idle": 152, "listening": 236}.get(state, 116 + size)
         if state == "confirm":
             self.want = max(470, min(540, 70 + size))
         self.want_h = 104 if state == "confirm" else self.H
@@ -104,9 +111,42 @@ class Pill(QWidget):
         if (x, y, w, h) != (self.x(), self.y(), self.width(), self.height()):
             self.setGeometry(x, y, w, h)
         elif self.state == "idle":
-            self.timer.setInterval(80)
-        if self.state != "idle":
+            self.timer.setInterval(33 if self.on else 80)
+        if self.state != "idle" or self.on:
             self.update()
+
+    def _mic_rect(self):
+        """Where the microphone button is, or None while it is hidden."""
+        return None if self.state in ("confirm", "listening") else QRectF(self.width() - 42, 8, 32, 32)
+
+    def _paint_mic(self, p, t):
+        r = self._mic_rect()
+        if not r:
+            return
+        c = r.center()
+        if self.on:
+            halo = QColor(HOT)
+            halo.setAlpha(int(70 + 40 * math.sin(t * 3)))
+            p.setPen(Qt.NoPen)
+            p.setBrush(halo)
+            p.drawEllipse(c, 18, 18)
+            g = QLinearGradient(r.topLeft(), r.bottomRight())
+            g.setColorAt(0, WARM)
+            g.setColorAt(1, HOT)
+            p.setBrush(g)
+        else:
+            p.setPen(Qt.NoPen)
+            p.setBrush(QColor(255, 255, 255, 26))
+        p.drawEllipse(c, 15, 15)
+        ink = QColor("#181410") if self.on else MUTE
+        p.setBrush(ink)
+        p.drawRoundedRect(QRectF(c.x() - 3, c.y() - 8.5, 6, 10.5), 3, 3)
+        p.setBrush(Qt.NoBrush)
+        p.setPen(QPen(ink, 1.7, Qt.SolidLine, Qt.RoundCap))
+        p.drawArc(QRectF(c.x() - 5.8, c.y() - 6.3, 11.6, 11.6), 180 * 16, 180 * 16)
+        p.drawLine(QPointF(c.x(), c.y() + 5.6), QPointF(c.x(), c.y() + 8.4))
+        if not self.on:
+            p.drawLine(QPointF(c.x() - 7, c.y() - 7.5), QPointF(c.x() + 7, c.y() + 7.5))
 
     def _buttons(self):
         w, y = self.width(), self.height() - 44
@@ -120,13 +160,14 @@ class Pill(QWidget):
         p.drawRoundedRect(QRectF(self.rect()).adjusted(1, 1, -1, -1), 23, 23)
         busy = self.state in ("thinking", "working")
         paint_logo(p, 17, 10, 26, t, busy or self.state == "listening")
+        self._paint_mic(p, t)
         mid = self.H / 2
         if self.state in ("idle", "listening"):
             live = self.state == "listening"
             n = 26 if live else 7
-            gap = (self.width() - 74) / (n - 1)
+            gap = (self.width() - (74 if live else 118)) / (n - 1)
             for i in range(n):
-                v = self.levels[i] if live else 0.0
+                v = self.levels[i if live else i + 19] if live or self.on else 0.0
                 hh = 1 + v * 26
                 p.setPen(QPen(HOT if v > 0.04 else MUTE, 3, Qt.SolidLine, Qt.RoundCap))
                 x = 54 + i * gap
@@ -134,7 +175,7 @@ class Pill(QWidget):
             return
         p.setFont(font(14, self.state == "confirm"))
         p.setPen(WARM if self.state == "error" else PAPER)
-        room = self.width() - 68
+        room = self.width() - (68 if self.state == "confirm" else 104)
         s = p.fontMetrics().elidedText(self.text, Qt.ElideRight, int(room))
         if busy:
             p.setOpacity(0.78 + 0.22 * math.sin(t * 4))
@@ -158,6 +199,8 @@ class Pill(QWidget):
     def mousePressEvent(self, e):
         if e.button() == Qt.RightButton:
             self.menu.emit(e.globalPosition().toPoint())
+        elif (r := self._mic_rect()) and r.contains(e.position()):
+            self.mic.emit()
         elif self.state == "confirm":
             no, yes = self._buttons()
             if yes.contains(e.position()) or no.contains(e.position()):
@@ -182,7 +225,7 @@ class Pill(QWidget):
 
 class Arrow(QWidget):
     """A second pointer that is not your mouse. Clicks pass through it."""
-    PAD = 26
+    PAD = 110               # room for the glow and the trail
 
     def __init__(self):
         super().__init__(None, FLOAT | Qt.WindowTransparentForInput)
@@ -191,6 +234,7 @@ class Arrow(QWidget):
         self.label, self.ring, self.pos_ = "", 0.0, None
         self.a = self.b = QPointF()
         self.t0, self.quiet = 0.0, 0.0
+        self.trail = deque(maxlen=14)
         self.timer = QTimer(self)
         self.timer.setInterval(12)
         self.timer.timeout.connect(self._tick)
@@ -202,7 +246,7 @@ class Arrow(QWidget):
         self.b = QPointF(g.x() + px / dpr, g.y() + py / dpr)
         self.label, self.t0, self.ring = label[:48], time.time(), 0.0
         self.quiet = self.t0 + 90       # stays for the whole task; rest() sends it away
-        self.resize(self.PAD * 2 + 50 + QFontMetrics(font(13, True)).horizontalAdvance(self.label), 96)
+        self.resize(self.PAD * 2 + 50 + QFontMetrics(font(13, True)).horizontalAdvance(self.label), self.PAD * 2 + 60)
         self._tick()
         if not self.isVisible():
             self.show()
@@ -228,6 +272,7 @@ class Arrow(QWidget):
         d = self.b - self.a
         lift = math.sin(math.pi * e) * min(70, math.hypot(d.x(), d.y()) * 0.14)
         self.pos_ = QPointF(self.a.x() + d.x() * e, self.a.y() + d.y() * e - lift)
+        self.trail.append(QPointF(self.pos_))
         self.move(round(self.pos_.x()) - self.PAD, round(self.pos_.y()) - self.PAD)
         self.update()
         if now > self.quiet:
@@ -235,28 +280,70 @@ class Arrow(QWidget):
             self.hide()
 
     def paintEvent(self, _):
-        p = QPainter(self)
+        p, now = QPainter(self), time.time()
         p.setRenderHint(QPainter.Antialiasing)
         p.translate(self.PAD, self.PAD)
-        age = time.time() - self.ring
-        if self.ring and age < 0.5:
-            c = QColor(HOT)
-            c.setAlpha(int(230 * (1 - age / 0.5)))
-            p.setPen(QPen(c, 2.5))
+        here = self.pos_ or QPointF()
+        # A comet trail that fades behind it while it flies.
+        pts = [q - here for q in self.trail]
+        for i in range(1, len(pts)):
+            a, b, k = pts[i - 1], pts[i], i / len(pts)
+            if (b - a).manhattanLength() > 0.5 and a.manhattanLength() < self.PAD:
+                c = QColor(WARM)
+                c.setAlpha(int(150 * k * k))
+                p.setPen(QPen(c, 1 + 8 * k, Qt.SolidLine, Qt.FlatCap))
+                p.drawLine(a + QPointF(5, 6), b + QPointF(5, 6))
+        glow = QRadialGradient(QPointF(9, 10), 30)
+        c = QColor(HOT)
+        c.setAlpha(int(85 + 30 * math.sin(now * 3.2)))
+        glow.setColorAt(0, c)
+        glow.setColorAt(1, QColor(255, 90, 60, 0))
+        p.setPen(Qt.NoPen)
+        p.setBrush(glow)
+        p.drawEllipse(QPointF(9, 10), 30, 30)
+        age = now - self.ring
+        press = 1.0
+        if self.ring and age < 0.55:        # a click: two rings and a small squeeze
+            press = 1 - 0.2 * max(0.0, 1 - age / 0.18)
             p.setBrush(Qt.NoBrush)
-            p.drawEllipse(QPointF(0, 0), 5 + age * 38, 5 + age * 38)
-        g = QLinearGradient(0, 0, 10, 26)
-        g.setColorAt(0, WARM)
-        g.setColorAt(1, HOT)
-        p.setPen(QPen(QColor("white"), 2, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+            for d in (0, 0.12):
+                if age > d:
+                    k = (age - d) / 0.45
+                    c = QColor(HOT if d else WARM)
+                    c.setAlpha(max(0, int(235 * (1 - k))))
+                    p.setPen(QPen(c, 2.6))
+                    p.drawEllipse(QPointF(0, 0), 4 + k * 24, 4 + k * 24)
+        p.save()
+        p.scale(press, press)
+        shape = arrow_path(1.25)
+        for off, alpha in ((3.2, 26), (2.0, 40)):
+            p.save()
+            p.translate(0, off)
+            p.setPen(QPen(QColor(0, 0, 0, alpha), 6, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+            p.setBrush(QColor(0, 0, 0, alpha))
+            p.drawPath(shape)
+            p.restore()
+        p.setPen(QPen(QColor("white"), 5.4, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+        p.setBrush(QColor("white"))
+        p.drawPath(shape)
+        g = QLinearGradient(0, 0, 18, 22)
+        g.setColorAt(0, QColor("#FFC04D"))
+        g.setColorAt(0.55, HOT)
+        g.setColorAt(1, QColor("#F0325A"))
+        p.setPen(QPen(g, 1.6, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
         p.setBrush(g)
-        p.drawPath(arrow_path(1.15))
+        p.drawPath(shape)
+        p.restore()
         if self.label:
             f = font(13, True)
-            r = QRectF(20, 24, QFontMetrics(f).horizontalAdvance(self.label) + 24, 27)
+            r = QRectF(25, 27, QFontMetrics(f).horizontalAdvance(self.label) + 26, 29)
+            path = QPainterPath()
+            path.addRoundedRect(r, 14, 14)
+            corner = QPainterPath()         # square off the corner next to the arrow
+            corner.addRoundedRect(QRectF(r.x(), r.y(), 16, 16), 4, 4)
             p.setPen(Qt.NoPen)
             p.setBrush(INK)
-            p.drawRoundedRect(r, 13, 13)
+            p.drawPath(path.united(corner))
             p.setPen(PAPER)
             p.setFont(f)
             p.drawText(r, Qt.AlignCenter, self.label)

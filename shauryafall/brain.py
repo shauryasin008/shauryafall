@@ -6,6 +6,7 @@ import shutil
 import subprocess
 import threading
 import time
+from collections import deque
 from pathlib import Path
 
 from .config import HOME
@@ -20,6 +21,8 @@ How to work:
 - `what` is shown to the user next to the arrow: 2 to 6 plain, honest words.
 - Requests come from speech recognition, in English, Hindi or a mix. Work out what was meant. If a wrong guess would cost something, ask.
 - "Show me how" or "where is" means point, do not click.
+- If a message holds several tasks, do every one, fully, in the order given. If one fails, go on with the rest. At the end say in one or two short sentences what was done and what was not.
+- A message starting with [heard] came from an always-on microphone. It may be a video, a song, another person or the user talking to someone else. If it is not plainly a request to you, use no tools and reply with exactly IGNORE. If it is, do it as usual.
 - When asked to do something, do it at once. Write nothing before or between steps: no plans, no "sure", no offers of more help.
 - Finish with one short sentence in the same language and script as the user's latest message (English gets English, Hinglish gets Hinglish), whatever names or screen text suggest, shown in a small chat window. Plain text, no markdown. Say so plainly if it did not work.
 - If the user is only chatting or asking something, just answer in the chat without touching the PC.
@@ -29,6 +32,9 @@ Limits:
 - Do only what was asked. Sending, posting, deleting, buying and similar steps make the app ask the user, so just try the step. If they say no, stop.
 - Never type passwords, card numbers or codes, never move money or trade, never solve CAPTCHAs, never approve permission prompts. Hand those to the user.
 - When a tool says the user stopped the task, stop."""
+
+
+HEARD = "[heard] "      # marks speech picked up by the always-on microphone
 
 
 def find_claude():
@@ -41,7 +47,7 @@ class Brain:
 
     def __init__(self, server, settings, on_text, on_done):
         self.srv, self.s, self.on_text, self.on_done = server, settings, on_text, on_done
-        self.p, self.busy, self.pending, self.last = None, False, None, 0.0
+        self.p, self.busy, self.queue, self.last, self.now = None, False, deque(), 0.0, ""
         self.lock = threading.RLock()
         self.info, self.err = {}, []
 
@@ -73,15 +79,15 @@ class Brain:
                 self._start()
 
     def send(self, text):
+        """Start a task, or put it in line behind the one that is running."""
         with self.lock:
-            if self.busy:               # finish stopping the old task first
-                self.pending = text
-                self.interrupt()
+            if self.busy:
+                self.queue.append(text)
                 return
             if self.last and time.time() - self.last > self.IDLE_RESET:
                 self.reset()
             self.warm()
-            self.busy, self.last = True, time.time()
+            self.busy, self.last, self.now = True, time.time(), text
             self.srv.c.stop.clear()
             self._write({"type": "user", "message": {"role": "user", "content": text}})
 
@@ -92,6 +98,7 @@ class Brain:
     def interrupt(self):
         self.srv.c.stop.set()
         with self.lock:
+            self.queue.clear()
             if not self.busy:
                 return
             p = self.p
@@ -107,6 +114,7 @@ class Brain:
     def reset(self):
         with self.lock:
             p, self.p, self.busy = self.p, None, False
+            self.queue.clear()
             if p:
                 p.kill()
 
@@ -130,11 +138,15 @@ class Brain:
             self._finish(" ".join(x.strip() for x in self.err[-3:]) or "Claude stopped unexpectedly.", True)
 
     def _finish(self, text, bad):
+        """Report (task, reply, failed, how many are left). The reply is None when the user stopped it."""
         with self.lock:
             self.busy, self.last = False, time.time()
-            nxt, self.pending = self.pending, None
+            nxt = self.queue.popleft() if self.queue else None
             stopped = self.srv.c.stop.is_set()
-        if nxt:
-            self.send(nxt)
-        else:
-            self.on_done("" if stopped else text, bad and not stopped)
+            self.on_done(self.now, None if stopped else text, bad and not stopped, len(self.queue) + bool(nxt))
+            if nxt:
+                try:
+                    self.send(nxt)
+                except Exception as e:
+                    self.busy = False
+                    self.on_done(nxt, str(e), True, 0)

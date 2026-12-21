@@ -38,7 +38,7 @@ def main():
     srv.start()
     done, res = threading.Event(), {}
     b = Brain(srv, s, lambda t: print("  claude:", t, flush=True),
-              lambda t, bad: (res.update(t=t, bad=bad), done.set()))
+              lambda _, t, bad, left: (res.update(t=t, bad=bad), done.set()))
     try:
         srv.pool.submit(c.focus_window, "Fall Fixture").result(10)
         jpg, text = srv.pool.submit(c.look).result(20)

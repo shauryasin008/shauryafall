@@ -1,5 +1,5 @@
 """Make "Shaurya Fall.exe", put it in your user folder and add a Desktop shortcut.
-Run: python build.py [--no-install]"""
+Run: python build.py [--no-install | --install-only]"""
 import os
 import shutil
 import subprocess
@@ -35,14 +35,15 @@ def icon(path):
 
 
 def main():
-    WORK.mkdir(exist_ok=True)
-    icon(WORK / "icon.ico")
-    subprocess.run([
-        sys.executable, "-m", "PyInstaller", str(ROOT / "app.py"), "--name", NAME, "--windowed", "--noconfirm",
-        "--log-level", "WARN", "--icon", str(WORK / "icon.ico"), "--paths", str(ROOT),
-        "--distpath", str(WORK / "dist"), "--workpath", str(WORK / "work"), "--specpath", str(WORK),
-        "--collect-data", "faster_whisper", "--collect-binaries", "ctranslate2", "--copy-metadata", "mcp",
-        "--hidden-import", "PySide6.QtTextToSpeech", "--exclude-module", "tkinter"], check=True)
+    if "--install-only" not in sys.argv:
+        WORK.mkdir(exist_ok=True)
+        icon(WORK / "icon.ico")
+        subprocess.run([
+            sys.executable, "-m", "PyInstaller", str(ROOT / "app.py"), "--name", NAME, "--windowed", "--noconfirm",
+            "--log-level", "WARN", "--icon", str(WORK / "icon.ico"), "--paths", str(ROOT),
+            "--distpath", str(WORK / "dist"), "--workpath", str(WORK / "work"), "--specpath", str(WORK),
+            "--collect-data", "faster_whisper", "--collect-binaries", "ctranslate2", "--copy-metadata", "mcp",
+            "--hidden-import", "PySide6.QtTextToSpeech", "--exclude-module", "tkinter"], check=True)
     built = WORK / "dist" / NAME
     print("built", built)
     if "--no-install" in sys.argv:

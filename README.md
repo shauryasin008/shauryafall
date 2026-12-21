@@ -13,10 +13,13 @@ To make a real app with a Desktop shortcut: `uv sync`, then `uv run python build
 
 | Do this | What happens |
 |---|---|
+| Click the **mic** on the pill | It keeps listening until you click it again. Just talk |
 | Hold **Ctrl+Space**, talk, let go | It starts working |
 | Tap Ctrl+Space, or click the pill | Open the chat and type |
 | Press **Esc twice** | Everything stops |
 | Right-click the pill | Show-only mode, privacy, voice, model, quit |
+
+Give it several tasks at once, or more while it works: it does them one by one. Say "stop" or press Esc twice to drop them all.
 
 Replies are text in the chat window. To hear them too, right-click the pill and tick "Speak replies".
 
@@ -26,6 +29,7 @@ If another app owns Ctrl+Space, it uses Ctrl+Shift+Space. The pill tells you whi
 
 - While it works, pictures of your main screen, button names and your request go to Claude (Anthropic). "Share only the window in front" blacks out the rest.
 - Your voice is turned into text on this PC. The recording is not sent.
+- With the mic on, everything it hears is turned into text here and the text goes to Claude, which ignores what is not meant for it. That uses a little of your plan, and it can misjudge. Turn the mic off near videos, calls and other people.
 - It asks before clicks and keys that look like sending, deleting, buying, installing or approving, and before anything in a terminal, code editor or the Claude app. This check goes by names and words, so it can miss an unlabelled button. Watch it work.
 - It never types in password boxes, and blacks them out of the pictures, when Windows reports them as password boxes.
 - Claude gets only the screen tools in `server.py`: no files, no shell. They listen on this PC only, behind a random token.

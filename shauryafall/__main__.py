@@ -1,15 +1,17 @@
 import ctypes
+import os
+import re
 import sys
 import threading
 import time
-from concurrent.futures import Future
+from concurrent.futures import Future, ThreadPoolExecutor
 from ctypes import wintypes
 
 from PySide6.QtCore import QAbstractNativeEventFilter, QLockFile, QObject, Qt, QTimer, Signal
 from PySide6.QtGui import QIcon, QPainter, QPixmap
 from PySide6.QtWidgets import QApplication, QMenu, QMessageBox, QSystemTrayIcon
 
-from .brain import Brain
+from .brain import HEARD, Brain
 from .chat import Chat
 from .config import HOME, Settings
 from .control import Control
@@ -18,6 +20,9 @@ from .ui import Arrow, Pill, paint_logo
 from .voice import Voice
 
 u32 = ctypes.windll.user32
+STOP = re.compile(r"(please )?(stop|cancel|ruko|ruk jao|bas|रुको|रुक जाओ|बस|बंद करो)( it| now| please| karo| करो)?")
+# What Whisper tends to write down for noise and music.
+NOISE = {"you", "thank you", "thanks", "thanks for watching", "thank you for watching", "bye", "music", "okay", "hmm", "um"}
 CONSENT = ("While it works on a request, Shaurya Fall sends pictures of your main screen, the names of the "
            "buttons on it and your request to Claude (Anthropic), using your own Claude sign-in. That can "
            "include anything visible, so close private windows first.\n\nYour voice is turned into text on "
@@ -47,7 +52,8 @@ class App(QObject):
     s_ask = Signal(object, str, str)
     s_level = Signal(float)
     s_heard = Signal(str)
-    s_done = Signal(str, bool)
+    s_done = Signal(str, str, bool, int)
+    s_over = Signal(str)
 
     def __init__(self, qt):
         super().__init__()
@@ -57,8 +63,9 @@ class App(QObject):
         self.control = Control(self.stop_flag, lambda: self.s["front_window_only"])
         self.server = Server(self.control, self, self.s)
         self.server.start()
-        self.brain = Brain(self.server, self.s, lambda t: self.s_state.emit("working", t), self.s_done.emit)
+        self.brain = Brain(self.server, self.s, self._says, self._finished)
         self.voice = Voice(self.s, self.s_level.emit)
+        self.sender = ThreadPoolExecutor(1)
         self.asking, self.talking, self.escs, self.tts, self.t0 = None, False, [], None, 0.0
 
         self.s_state.connect(self._state)
@@ -71,6 +78,8 @@ class App(QObject):
         self.pill.clicked.connect(lambda: self.box.toggle(self.pill))
         self.pill.menu.connect(self._popup)
         self.pill.answered.connect(self._answer)
+        self.pill.mic.connect(self._toggle_mic)
+        self.s_over.connect(self._over)
         self.box.sent.connect(self.run)
         self.rest = self._timer(lambda: self.pill.set("idle"), once=True)
         self.ask_timer = self._timer(lambda: self._answer(False), once=True)
@@ -113,7 +122,7 @@ class App(QObject):
                 return self.quit()
             self.s.put("consent", True)
         k = self.hot.name
-        self.pill.set("done", f"Hold {k} and talk. Click me to chat." if k else "Click me to chat.")
+        self.pill.set("done", f"Turn on the mic, or hold {k}." if k else "Turn on the mic, or click me to chat.")
         self.rest.start(6000)
         threading.Thread(target=self._warm_brain, daemon=True).start()
 
@@ -173,9 +182,11 @@ class App(QObject):
         self._answer(False)
         if self.tts:
             self.tts.stop()
+        self.voice.paused = True
         try:
             self.voice.start()
         except Exception as e:
+            self.voice.paused = False
             return self._state("error", f"Microphone: {e}")
         self.talking, self.t0 = True, time.time()
         self.rest.stop()
@@ -185,6 +196,7 @@ class App(QObject):
         if self.talking and not u32.GetAsyncKeyState(0x20) & 0x8000:
             self.talking = False
             audio = self.voice.stop()
+            self.voice.paused = False
             if time.time() - self.t0 < 0.3:       # a tap opens the type box
                 self.pill.set("idle")
                 self.box.open_at(self.pill)
@@ -210,14 +222,64 @@ class App(QObject):
         else:
             self._state("error", "I didn't catch that. Try again.")
 
-    def run(self, text):
-        if text.lower().strip(" .!।") in ("stop", "cancel", "ruko", "बंद करो", "रुको"):
+    # ---- always listening
+    def _toggle_mic(self):
+        if self.voice.hearing:
+            self.voice.unlisten()
+            self.pill.on = False
+            note = "Mic off"
+        else:
+            try:
+                self.voice.listen(self.s_over.emit, lambda m: self.s_state.emit("error", m))
+            except Exception as e:
+                return self._state("error", f"Microphone: {e}")
+            self.pill.on = True
+            note = "Listening. Just talk."
+            if not self.s.get("mic_note"):
+                self.s.put("mic_note", True)
+                self.box.add("The mic is on until you turn it off. Everything I hear is turned into text on this PC, "
+                             "and the text goes to Claude, videos and other people included. Each one uses a little "
+                             "of your plan.", "it")
+                self.box.peek(self.pill, 14000)
+        if not self.brain.busy:
+            self.pill.set("done", note)
+            self.rest.start(1600)
+
+    def _over(self, text):
+        """Something the open microphone picked up."""
+        plain = text.lower().strip(" .,!?।\"'")
+        if not self.voice.hearing or len(plain) < 2 or plain in NOISE:
+            return
+        if self.tts and self.tts.state() == self.tts.State.Speaking:
+            return
+        if STOP.fullmatch(plain):
+            if self.brain.busy:
+                self.halt()
+            return
+        self.run(text, heard=True)
+
+    def _says(self, text):
+        if text.strip(" .").upper() != "IGNORE":
+            self.s_state.emit("working", text)
+
+    def _finished(self, task, reply, bad, left):
+        if reply is not None:
+            self.s_done.emit(task, reply, bad, left)
+
+    def run(self, text, heard=False):
+        if STOP.fullmatch(text.lower().strip(" .!।")):
             return self.halt()
         self.box.close_()
-        self.box.add(text, "you")
-        self._state("thinking", text)
-        self.arrow.begin(self.pill.geometry().center())
-        threading.Thread(target=self._send, args=(text,), daemon=True).start()
+        if not heard:                 # overheard speech shows up once Claude says it was for it
+            self.box.add(text, "you")
+        if self.brain.busy:
+            self._state("working", f"Next: {text}")
+        else:
+            self._state("thinking", text)
+            if not heard:
+                self.arrow.begin(self.pill.geometry().center())
+        # One sender thread, so tasks start in the order they were given.
+        self.sender.submit(self._send, HEARD + text if heard else text)
 
     def _send(self, text):
         try:
@@ -230,25 +292,36 @@ class App(QObject):
         self._answer(False)
         if self.tts:
             self.tts.stop()
-        threading.Thread(target=self.brain.interrupt, daemon=True).start()
+        self.sender.submit(self.brain.interrupt)
         self.arrow.rest(0)
         self.pill.set("done", "Stopped")
         self.rest.start(1800)
 
-    def _done(self, text, bad):
-        if self.stop_flag.is_set() or self.talking:
+    def _done(self, task, text, bad, left):
+        heard = task.startswith(HEARD)
+        if heard and text.strip(" .").upper() == "IGNORE":
+            if not left and not self.talking:
+                self.arrow.rest()
+                self.pill.set("idle")
             return
         text = text or "Done."
-        self.arrow.rest()
+        if heard:
+            self.box.add(task[len(HEARD):], "you")
         self.box.add(text, "bad" if bad else "it")
-        self.pill.set("error" if bad else "done", "That didn't work" if bad else "Done")
-        self.rest.start(2500)
-        self.box.peek(self.pill, max(6000, min(20000, len(text) * 90)))
         if self.s["speak"] and not bad:
             if not self.tts:
                 from PySide6.QtTextToSpeech import QTextToSpeech
                 self.tts = QTextToSpeech(self)
             self.tts.say(text)
+        if self.talking:
+            return
+        if left:                      # keep the chat out of the way of the next task
+            self._state("working", f"Done. {left} more to go")
+            return
+        self.arrow.rest()
+        self.pill.set("error" if bad else "done", "That didn't work" if bad else "Done")
+        self.rest.start(2500)
+        self.box.peek(self.pill, max(6000, min(20000, len(text) * 90)))
 
     def _popup(self, at):
         self.menu.popup(at)
@@ -262,6 +335,7 @@ class App(QObject):
             a.setCheckable(True)
             a.setChecked(on)
             a.triggered.connect(fn)
+        toggle(m, "Always listen", self.voice.hearing, lambda _=0: self._toggle_mic())
         toggle(m, "Only show me, never click", self.s["mode"] == "show",
                lambda on: self.s.put("mode", "show" if on else "do"))
         toggle(m, "Share only the window in front", self.s["front_window_only"],
@@ -289,6 +363,7 @@ class App(QObject):
     def quit(self):
         self.stop_flag.set()
         self._answer(False)
+        self.voice.unlisten()
         self.brain.reset()
         self.qt.quit()
 
@@ -307,7 +382,7 @@ def selftest():
     time.sleep(0.4)
     print("speech model ready, mic samples:", len(v.stop()))
     done, res = threading.Event(), []
-    b = Brain(srv, s, lambda t: None, lambda t, bad: (res.extend((t, bad)), done.set()))
+    b = Brain(srv, s, lambda t: None, lambda _, t, bad, left: (res.extend((t, bad)), done.set()))
     b.send("Reply with the single word ready. Use no tools.")
     done.wait(40)
     print("claude:", res, b.info.get("mcp_servers"), "key:", b.info.get("apiKeySource"))
@@ -330,7 +405,12 @@ def main():
         QMessageBox.information(None, "Shaurya Fall", "Shaurya Fall is already running.")
         return 0
     app = App(qt)  # noqa: F841
-    return qt.exec()
+    code = qt.exec()
+    lock.unlock()
+    # Leave at once: worker threads must not outlive the windows they talk to.
+    if sys.stdout:
+        sys.stdout.flush()
+    os._exit(code)
 
 
 if __name__ == "__main__":

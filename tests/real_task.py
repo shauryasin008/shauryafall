@@ -16,7 +16,7 @@ srv = Server(c, FakeUI(), s)
 srv.start()
 done = threading.Event()
 t0 = time.time()
-b = Brain(srv, s, lambda t: print("  claude:", t, flush=True), lambda t, bad: done.set())
+b = Brain(srv, s, lambda t: print("  claude:", t, flush=True), lambda *_: done.set())
 try:
     b.send(task)
     print("finished:", done.wait(55), f"{time.time() - t0:.1f}s")

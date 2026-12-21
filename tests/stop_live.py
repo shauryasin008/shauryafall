@@ -26,7 +26,7 @@ s = {"mode": "do", "model": "sonnet"}
 srv = Server(c, UI(), s)
 srv.start()
 done, res = threading.Event(), {}
-b = Brain(srv, s, lambda t: None, lambda t, bad: (res.update(t=t, bad=bad), done.set()))
+b = Brain(srv, s, lambda t: None, lambda _, t, bad, left: (res.update(t=t, bad=bad), done.set()))
 try:
     b.send("Call wait with 2 seconds, ten times in a row, one after another.")
     while len(calls) < 2:

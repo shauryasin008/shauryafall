@@ -29,9 +29,16 @@ for state in (("idle",), ("listening",), ("thinking", "Open YouTube and find lo-
     pill.render(p, QPoint(20, y))
     y += pill.height() + 14
 arrow.label, arrow.ring = "Open the Files tab", time.time() - 0.2
-arrow.resize(260, 96)
+arrow.resize(420, 280)
 arrow.pos_ = QPointF()
-arrow.render(p, QPoint(360, 40))
+arrow.trail.extend(QPointF(-7.0 * k, 3.5 * k) for k in range(13, -1, -1))
+arrow.render(p, QPoint(270, 150))
+pill.set("idle")
+pill.on = True
+pill.timer.stop()
+pill.w = pill.want
+pill.resize(round(pill.w), 48)
+pill.render(p, QPoint(200, 20))
 chat = Chat()
 for i in range(70):         # also checks that old messages are dropped
     chat.add(f"old {i}", "it")
