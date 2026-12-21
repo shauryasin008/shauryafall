@@ -28,7 +28,7 @@ class Fake:
                 if isinstance(step, (int, float)):
                     time.sleep(step)
                     step = (200, {"content": "late"})
-                out = json.dumps({"choices": [{"message": step[1]}]}).encode()
+                out = json.dumps({"choices": [{"message": step[1]}]}).encode() if step[0] == 200 else str(step[1]).encode()
                 try:
                     self.send_response(step[0])
                     self.end_headers()
@@ -149,3 +149,13 @@ def test_key_is_encrypted(tmp_path, monkeypatch):
     monkeypatch.setattr(nvidia, "KEY_FILE", tmp_path / "k")
     nvidia.save_key("nvapi-test-value")
     assert b"nvapi" not in (tmp_path / "k").read_bytes() and nvidia.load_key() == "nvapi-test-value"
+
+
+def test_works_from_names_while_pictures_are_refused(rig):
+    f, b, clicks, wait = rig
+    f.script = [call("click", what="a", element="e1"), (503, "content safety screening is temporarily unavailable"),
+                call("click", what="b", x=5), call("click", what="c", element="e2"), (200, {"content": "ok"})]
+    b.send("go")
+    assert wait()[0][1] == "ok"
+    assert clicks == ["e1", "e2"]                      # never by place while it cannot see
+    assert not any(isinstance(m["content"], list) for _, q in f.seen[2:] for m in q["messages"])

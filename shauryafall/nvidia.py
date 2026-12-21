@@ -24,7 +24,12 @@ EXTRA = """
 
 Your tools are called look, click, type, press, scroll, drag, open, switch_window, point and wait.
 Use one tool at a time and read its result before the next one. Never say a step is done unless the newest screenshot shows it.
-x and y are pixels in the newest screenshot, counted from its top left corner."""
+x and y are pixels in the newest screenshot, counted from its top left corner.
+How to judge a [heard] message: an instruction to do something on a PC (open, type, write, press, search, play, close, clear...), in any language or mix, IS a request to you, so do it. Narration, small talk, news, lyrics or a video host talking to an audience is not.
+[heard] "Notepad kholo aur hello likho" -> do it. [heard] "ab isko band karke Chrome kholo" -> do it.
+[heard] "Hey guys, don't forget to subscribe" -> IGNORE. [heard] "haan bhai, kal milte hain" -> IGNORE."""
+BLIND = ("No screenshot is available now: NVIDIA cannot take pictures at the moment. Work only from the list of controls, "
+         "by element id. If that list is not enough for the task, stop and say so.")
 
 
 class ApiError(Exception):
@@ -100,6 +105,7 @@ class NvidiaBrain(Brain):
         self.past, self.tools, self.task, self.loop = [], None, None, None
         self.turn, self.plain = 0, False
         self.waits = (3, 8, 20)
+        self.blind_until = 0.0         # NVIDIA is refusing pictures until about then
 
     def warm(self):
         with self.lock:
@@ -172,11 +178,27 @@ class NvidiaBrain(Brain):
                     msgs.append({"role": "tool", "tool_call_id": c["id"], "content": note})
                 if picture:
                     self._forget_old(msgs)
+                if picture and self.blind:
+                    msgs.append({"role": "user", "content": BLIND})
+                elif picture:
                     msgs.append({"role": "user", "content": [
                         {"type": "text", "text": "The screen now (sent by the app, not by the user):"},
                         {"type": "image_url", "image_url": {
                             "url": "data:image/jpeg;base64," + base64.b64encode(small(picture)).decode()}}]})
         return "I stopped, because this took too many steps. Try a smaller task."
+
+    @property
+    def blind(self):
+        return time.time() < self.blind_until
+
+    def _go_blind(self, msgs):
+        """NVIDIA checks pictures before the model sees them, and that check can be down.
+        Carry on with the names of the controls, and try pictures again in two minutes."""
+        self.blind_until = time.time() + 120
+        for m in msgs:
+            if isinstance(m["content"], list):
+                m["content"] = BLIND
+        self.on_text("NVIDIA can't take pictures now. Using button names only")
 
     @staticmethod
     def _forget_old(msgs):
@@ -192,6 +214,8 @@ class NvidiaBrain(Brain):
         try:
             args = json.loads(fn.get("arguments") or "{}")
             args = {k: v for k, v in args.items() if v is not None}
+            if self.blind and {"x", "y", "x1", "y1"} & set(args):
+                return "You cannot see the screen now, so x and y are not allowed. Use an element id.", None
             got = await self.srv.mcp.call_tool(fn["name"], args)
         except asyncio.CancelledError:
             raise
@@ -220,6 +244,9 @@ class NvidiaBrain(Brain):
                         status, text = 599, "NVIDIA sent an answer that made no sense."
                 else:
                     status, text = r.status_code, explain(r.status_code, r.text)
+                    if status == 503 and "screening" in r.text and any(isinstance(m["content"], list) for m in msgs):
+                        self._go_blind(msgs)
+                        continue
                     if status in (400, 422) and not self.plain:
                         self.plain = True              # this server may not know the quick setting
                         body.pop("chat_template_kwargs")
