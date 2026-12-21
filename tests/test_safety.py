@@ -27,3 +27,35 @@ def test_does_not_ask(kw):
 
 def test_keys():
     assert norm_keys("Shift + Control + Del") == "ctrl+shift+delete"
+
+
+@pytest.mark.parametrize("kw", [
+    dict(action="click", label="Subscribe"), dict(action="click", label="Send"), dict(action="click", label="Like"),
+    dict(action="type", title="WhatsApp", text="hi", enter=True), dict(action="press", keys="alt+f4"),
+    dict(action="click", label="Accept all", title="YouTube"), dict(action="click", exe="claude.exe", label="New chat"),
+    dict(action="press", keys="delete", exe="winword.exe"), dict(action="type", text="call me at 9876543210"),
+    dict(action="click", label="Close"),
+])
+def test_ask_less_just_does_it(kw):
+    assert needs_yes(**kw, less=True) is None
+
+
+@pytest.mark.parametrize("kw", [
+    dict(action="click", label="Buy now"), dict(action="click", label="Delete"), dict(action="click", label="Install"),
+    dict(action="click", label="Join for ₹59/month"), dict(action="click", label="Continue", title="Payment - Chrome"),
+    dict(action="press", keys="enter", title="Checkout"), dict(action="click", exe="claude.exe", label="Allow once"),
+    dict(action="type", exe="claude.exe", text="hi", enter=True), dict(action="type", exe="powershell.exe", text="dir"),
+    dict(action="press", keys="delete", exe="explorer.exe"),
+])
+def test_ask_less_still_asks_for_serious_things(kw):
+    assert needs_yes(**kw, less=True)
+
+
+@pytest.mark.parametrize("less", [True, False])
+def test_private_details_always_ask_and_window_buttons_never(less):
+    for kw in (dict(label="Password"), dict(label="Enter OTP"), dict(text="4111 1111 1111 1111"),
+               dict(text="1234 5678 9012"), dict(text="ABCDE1234F")):
+        assert needs_yes("type", less=less, **kw) == "type private details"
+    assert needs_yes("click", label="Minimize", what="Minimise the window", exe="claude.exe", less=less) is None
+    assert needs_yes("press", keys="win+down", exe="powershell.exe", less=less) is None
+    assert needs_yes("click", label="Minimize and delete", less=less)

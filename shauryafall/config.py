@@ -11,6 +11,7 @@ DEFAULTS = {
     "engine": None,            # "claude" or "nvidia"; None = ask on the first start
     "mode": "do",              # "do" acts, "show" only points
     "front_window_only": False,  # black out everything but the window in front
+    "ask_less": False,         # True: ask only for money, deleting, installing, access and private details
     "speak": False,          # replies are text; the menu can turn a voice on
     "model": "claude-sonnet-5-5",
     "effort": "low",           # how hard Claude thinks; low saves the most tokens

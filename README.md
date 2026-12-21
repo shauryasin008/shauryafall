@@ -34,6 +34,7 @@ If another app owns Ctrl+Space, it uses Ctrl+Shift+Space. The pill tells you whi
 - Your voice is turned into text on this PC. The recording is not sent.
 - With the mic on, everything it hears is turned into text here and the text goes to the AI, which ignores what is not meant for it. That uses a little of your plan, and it can misjudge. Turn the mic off near videos, calls and other people.
 - It asks before clicks and keys that look like sending, deleting, buying, installing or approving, and before anything in a terminal, code editor or the Claude app. This check goes by names and words, so it can miss an unlabelled button. Watch it work.
+- Right-click the pill and tick **Ask only for private or risky things** to be asked less. Then it sends, posts and subscribes without asking, and asks only for payments, deleting, installing, giving access, private details, terminals and code editors. With the mic always on, something it mishears could be sent, so check the chat it is in.
 - It never types in password boxes, and blacks them out of the pictures, when Windows reports them as password boxes.
 - Your NVIDIA key is encrypted by Windows for your user account and is only sent to NVIDIA.
 - The AI gets only the screen tools in `server.py`: no files, no shell. They listen on this PC only, behind a random token.

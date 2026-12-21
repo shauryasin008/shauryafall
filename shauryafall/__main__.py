@@ -368,6 +368,7 @@ class App(QObject):
                lambda on: self.s.put("mode", "show" if on else "do"))
         toggle(m, "Share only the window in front", self.s["front_window_only"],
                lambda on: self.s.put("front_window_only", on))
+        toggle(m, "Ask only for private or risky things", self.s["ask_less"], lambda on: self.s.put("ask_less", on))
         m.addAction("Hide chat panel" if self.s["show_chat"] else "Show chat panel", self._chat_onoff)
         toggle(m, "Speak replies", self.s["speak"], lambda on: self.s.put("speak", on))
         if self.engine == "nvidia":

@@ -68,7 +68,7 @@ class Server:
             kw.setdefault("label", t.label)
         else:
             _, exe, title = await self._run(self.c.front)
-        why = needs_yes(action, exe=exe, title=title, what=what, **kw)
+        why = needs_yes(action, exe=exe, title=title, what=what, less=bool(self.s.get("ask_less")), **kw)
         if why:
             ok = await asyncio.wrap_future(self.ui.ask(what or action, why, title))
             self.c.check()

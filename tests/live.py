@@ -1,5 +1,5 @@
 """Real test: real Claude, real mouse, on the fixture window only (the rest of the screen is blacked out).
-Run: python -m tests.live [picture.jpg]   Uses your Claude plan."""
+Run: python -m tests.live [picture.jpg | less]   Uses your Claude plan."""
 import subprocess
 import sys
 import tempfile
@@ -32,7 +32,8 @@ def main():
     out = Path(tempfile.mkdtemp()) / "out.txt"
     fx = subprocess.Popen([sys.executable, str(Path(__file__).with_name("fixture.py")), str(out)])
     time.sleep(2.5)
-    s = {"mode": "do", "model": "sonnet"}
+    less = "less" in sys.argv        # with "Ask less" on, Send must go through without a question
+    s = {"mode": "do", "model": "sonnet", "ask_less": less}
     c = Control(threading.Event(), lambda: True)
     srv = Server(c, FakeUI(), s)
     srv.start()
@@ -44,7 +45,7 @@ def main():
         jpg, text = srv.pool.submit(c.look).result(20)
         print(text, flush=True)
         assert "hunter2" not in text and "off limits" in text
-        if len(sys.argv) > 1:
+        if len(sys.argv) > 1 and not less:
             Path(sys.argv[1]).write_bytes(jpg)
         for ask in ("In the Fall Fixture window, type Shaurya in the name box and press Greet.",
                     "Now press the Send button."):
@@ -55,7 +56,10 @@ def main():
             got = out.read_text() if out.exists() else None
             print(f"{ask}\n  -> finished={ok} {time.time() - t0:.1f}s {res} file={got!r}", flush=True)
         print("key source:", b.info.get("apiKeySource"), "| tools:", b.info.get("tools"), b.info.get("mcp_servers"))
-        assert out.read_text() == "Hello Shaurya" and FakeUI.asked
+        if less:
+            assert not FakeUI.asked and out.read_text() != "Hello Shaurya", "Send was not pressed"
+        else:
+            assert out.read_text() == "Hello Shaurya" and FakeUI.asked
         print("PASS")
     finally:
         b.reset()
