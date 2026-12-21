@@ -2,6 +2,8 @@
 import json
 from pathlib import Path
 
+from .models import OLD
+
 HOME = Path.home() / ".shauryafall"
 FILE = HOME / "settings.json"
 DEFAULTS = {
@@ -10,7 +12,9 @@ DEFAULTS = {
     "mode": "do",              # "do" acts, "show" only points
     "front_window_only": False,  # black out everything but the window in front
     "speak": False,          # replies are text; the menu can turn a voice on
-    "model": "sonnet",
+    "model": "claude-sonnet-5-5",
+    "effort": "low",           # how hard Claude thinks; low saves the most tokens
+    "show_chat": True,         # False: the chat window never appears, not even on a click
     "whisper": "small",
     "language": None,          # None = detect; or "en", "hi" ...
 }
@@ -23,6 +27,7 @@ class Settings(dict):
             self.update(json.loads(FILE.read_text("utf-8")))
         except (OSError, ValueError):
             pass
+        self["model"] = OLD.get(self["model"], self["model"])
 
     def put(self, key, value):
         self[key] = value

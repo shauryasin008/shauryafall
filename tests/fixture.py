@@ -2,6 +2,7 @@
 import sys
 from pathlib import Path
 
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QApplication, QLabel, QLineEdit, QPushButton, QVBoxLayout, QWidget
 
 app = QApplication([])
@@ -28,6 +29,7 @@ for label, fn in (("Greet", lambda: done("Hello " + name.text())), ("Send", lamb
     box.addWidget(b)
 box.addWidget(res)
 win.resize(520, 360)
+win.setWindowFlag(Qt.WindowStaysOnTopHint)
 win.show()
 win.raise_()
 win.activateWindow()

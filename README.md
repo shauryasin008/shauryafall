@@ -18,13 +18,13 @@ The model is Nemotron 3.5 Super VL. It is NVIDIA's trial service: it has a speed
 |---|---|
 | Click the **mic** on the pill | It keeps listening until you click it again. Just talk |
 | Hold **Ctrl+Space**, talk, let go | It starts working |
-| Tap Ctrl+Space, or click the pill | Open the chat and type |
+| Tap Ctrl+Space, or click the pill | Open the chat and type (unless you hid it) |
 | Press **Esc twice** | Everything stops |
-| Right-click the pill | Show-only mode, privacy, voice, model, quit |
+| Right-click the pill | Hide or show the chat, Claude model and effort, show-only mode, privacy, voice, quit |
 
 Give it several tasks at once, or more while it works: it does them one by one. Say "stop" or press Esc twice to drop them all.
 
-Replies are text in the chat window. To hear them too, right-click the pill and tick "Speak replies".
+When a task works, it says nothing and is ready for the next one. If you asked a question or something failed, one line shows on the pill. The full text is in the chat window. To hear replies too, right-click the pill and tick "Speak replies".
 
 If another app owns Ctrl+Space, it uses Ctrl+Shift+Space. The pill tells you which at start.
 
@@ -57,6 +57,7 @@ If another app owns Ctrl+Space, it uses Ctrl+Shift+Space. The pill tells you whi
 | `shauryafall/voice.py` | Speech to text |
 | `shauryafall/ui.py` | Pill and arrow |
 | `shauryafall/chat.py` | Chat window |
+| `shauryafall/models.py` | Claude models and effort levels |
 
 Tests: `python -m pytest`. Real test with Claude on a small window: `python -m tests.live`.
 

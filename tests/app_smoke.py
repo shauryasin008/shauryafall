@@ -38,12 +38,34 @@ app.run("Then open Notepad")
 spin()
 assert sent == [m.HEARD + "Open YouTube", "Then open Notepad"], sent
 assert app.box.count == n + 1                      # overheard text is not shown yet
-app._finished(sent[0], "YouTube is open.", False, 1)
+app._finished(sent[0], "DONE", False, 1)
 spin()
-assert app.box.count == n + 3 and "1 more" in app.pill.text and not app.box.isVisible()
-app._finished(sent[1], "Notepad is open.", False, 0)
+assert app.box.count == n + 3 and app.pill.text == "Next task" and not app.box.isVisible()
+app._finished(sent[1], "DONE", False, 0)
 spin()
-assert app.pill.state == "done" and app.box.isVisible()
+assert app.pill.state == "idle" and not app.box.isVisible()        # quiet, and ready again
+app._finished("sum", "It is 564.", False, 0)
+spin()
+assert app.pill.text == "It is 564." and not app.box.isVisible()
+app._finished("x", "I could not find it.", True, 0)
+spin()
+assert app.pill.state == "error" and not app.box.isVisible()
+n += 2
+app.s["show_chat"] = True
+app.pill.clicked.emit()
+assert app.box.isVisible()
+app._chat_onoff()
+app.pill.clicked.emit()
+assert not app.box.isVisible() and not app.s["show_chat"]          # hidden means hidden
+app.pill.set("idle")
+if app.engine == "claude":
+    app._choose("model", "claude-opus-4-6")
+    app._choose("effort", "xhigh")
+    app._fill_menu()
+    subs = {a.text(): a.menu() for a in app.menu.actions() if a.menu()}
+    assert list(subs) == ["Claude model: Opus 4.6", "Effort: High"], list(subs)
+    assert [a.text() for a in subs["Effort: High"].actions() if not a.isEnabled()] == ["Extra high"]
+    assert app.pill.text == "Opus 4.6, high effort", app.pill.text
 app._finished(m.HEARD + "blah", "IGNORE", False, 0)
 spin()
 assert app.box.count == n + 4 and app.pill.state == "idle"

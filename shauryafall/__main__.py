@@ -15,6 +15,7 @@ from .brain import HEARD, Brain
 from .chat import Chat
 from .config import HOME, Settings
 from .control import Control
+from .models import EFFORTS, MODELS, effort_for, efforts, model_name
 from .nvidia import NvidiaBrain
 from .server import Server
 from .setup import Setup, choose
@@ -29,6 +30,12 @@ CONSENT = ("While it works on a request, Shaurya Fall sends pictures of your mai
            "buttons on it and your request to Claude (Anthropic), using your own Claude sign-in. That can "
            "include anything visible, so close private windows first.\n\nYour voice is turned into text on "
            "this PC. The recording is not sent.\n\nPress Esc twice at any time to stop.\n\nIs that OK?")
+
+
+def without_done(text):
+    """Drop the word "done" around a reply. What is left is worth showing; nothing left means it just worked."""
+    text = re.sub(r"\s*\bDONE\b[.!]*\s*$", "", text.strip())
+    return re.sub(r"^done\b[\s.!:,\u2013\u2014-]*", "", text, flags=re.I).strip()
 
 
 class Hotkey(QAbstractNativeEventFilter):
@@ -78,7 +85,7 @@ class App(QObject):
         self.s_level.connect(self.pill.level)
         self.s_heard.connect(self._heard)
         self.s_done.connect(self._done)
-        self.pill.clicked.connect(lambda: self.box.toggle(self.pill))
+        self.pill.clicked.connect(lambda: self.s["show_chat"] and self.box.toggle(self.pill))
         self.pill.menu.connect(self._popup)
         self.pill.answered.connect(self._answer)
         self.pill.mic.connect(self._toggle_mic)
@@ -135,7 +142,7 @@ class App(QObject):
 
     def _welcome(self):
         k = self.hot.name
-        self.pill.set("done", f"Turn on the mic, or hold {k}." if k else "Turn on the mic, or click me to chat.")
+        self.pill.set("done", f"Turn on the mic, or hold {k}." if k else "Turn on the mic to start.")
         self.rest.start(6000)
 
     def _warm_brain(self):
@@ -213,7 +220,8 @@ class App(QObject):
             self.voice.paused = False
             if time.time() - self.t0 < 0.3:       # a tap opens the type box
                 self.pill.set("idle")
-                self.box.open_at(self.pill)
+                if self.s["show_chat"]:
+                    self.box.open_at(self.pill)
             else:
                 self.pill.set("thinking", "Got it")
                 threading.Thread(target=self._transcribe, args=(audio,), daemon=True).start()
@@ -254,10 +262,13 @@ class App(QObject):
                 self.box.add("The mic is on until you turn it off. Everything I hear is turned into text on this PC, "
                              f"and the text goes to {self.who}, videos and other people included. Each one uses a little "
                              "of your plan.", "it")
-                self.box.peek(self.pill, 14000)
+                if self.s["show_chat"]:
+                    self.box.peek(self.pill, 14000)
+                else:
+                    note = f"Mic on. All speech near it goes to {self.who} as text."
         if not self.brain.busy:
             self.pill.set("done", note)
-            self.rest.start(1600)
+            self.rest.start(max(1600, len(note) * 80))
 
     def _over(self, text):
         """Something the open microphone picked up."""
@@ -273,7 +284,7 @@ class App(QObject):
         self.run(text, heard=True)
 
     def _says(self, text):
-        if text.strip(" .").upper() != "IGNORE":
+        if text.strip(" .!").upper() not in ("IGNORE", "DONE"):
             self.s_state.emit("working", text)
 
     def _finished(self, task, reply, bad, left):
@@ -318,11 +329,13 @@ class App(QObject):
                 self.arrow.rest()
                 self.pill.set("idle")
             return
-        text = text or "Done."
+        text = without_done(text)
+        quiet = not bad and not text
+        text = "Done." if quiet else text
         if heard:
             self.box.add(task[len(HEARD):], "you")
         self.box.add(text, "bad" if bad else "it")
-        if self.s["speak"] and not bad:
+        if self.s["speak"] and not bad and not quiet:
             if not self.tts:
                 from PySide6.QtTextToSpeech import QTextToSpeech
                 self.tts = QTextToSpeech(self)
@@ -330,12 +343,13 @@ class App(QObject):
         if self.talking:
             return
         if left:                      # keep the chat out of the way of the next task
-            self._state("working", f"Done. {left} more to go")
+            self._state("working", "Next task" if quiet else text)
             return
         self.arrow.rest()
-        self.pill.set("error" if bad else "done", "That didn't work" if bad else "Done")
-        self.rest.start(2500)
-        self.box.peek(self.pill, max(6000, min(20000, len(text) * 90)))
+        if quiet:                     # it just worked: say nothing and be ready for the next request
+            return self.pill.set("idle")
+        self.pill.set("error" if bad else "done", " ".join(text.split()))
+        self.rest.start(max(3000, min(9000, len(text) * 70)))
 
     def _popup(self, at):
         self.menu.popup(at)
@@ -354,20 +368,42 @@ class App(QObject):
                lambda on: self.s.put("mode", "show" if on else "do"))
         toggle(m, "Share only the window in front", self.s["front_window_only"],
                lambda on: self.s.put("front_window_only", on))
+        m.addAction("Hide chat panel" if self.s["show_chat"] else "Show chat panel", self._chat_onoff)
         toggle(m, "Speak replies", self.s["speak"], lambda on: self.s.put("speak", on))
         if self.engine == "nvidia":
             m.addAction("Change NVIDIA key", lambda: Setup().exec())
         else:
-            sub = m.addMenu("Claude model")
-            for name, label in (("haiku", "Haiku: fastest"), ("sonnet", "Sonnet: balanced"), ("opus", "Opus: smartest")):
-                toggle(sub, label, self.s["model"] == name, lambda _=0, n=name: self._model(n))
+            now = self.s["model"]
+            sub, last = m.addMenu(f"Claude model: {model_name(now)}"), None
+            for name, label, family in MODELS:
+                if family != last:
+                    sub.addSection(family)
+                    head = sub.addAction(family)       # Windows does not draw section titles
+                    head.setEnabled(False)
+                    last = family
+                toggle(sub, label, now == name, lambda _=0, n=name: self._choose("model", n))
+            on, ok = effort_for(now, self.s["effort"]), efforts(now)
+            sub = m.addMenu("Effort: " + (dict(EFFORTS)[on].split(":")[0] if on else "not used by this model"))
+            for name, label in EFFORTS:
+                toggle(sub, label, on == name, lambda _=0, n=name: self._choose("effort", n))
+                sub.actions()[-1].setEnabled(name in ok)
         m.addSeparator()
         m.addAction("Forget this conversation", self._forget)
         m.addAction("Quit", self.quit)
 
-    def _model(self, name):
-        self.s.put("model", name)
-        self._forget()
+    def _chat_onoff(self):
+        self.s.put("show_chat", not self.s["show_chat"])
+        self.box.close_()
+
+    def _choose(self, key, value):
+        """A new model or effort. A task that is running finishes first with the old one."""
+        self.s.put(key, value)
+        if self.brain.busy:
+            return self._state("working", "From the next task on")
+        effort = effort_for(self.s["model"], self.s["effort"])
+        self.pill.set("done", model_name(self.s["model"]) + (f", {dict(EFFORTS)[effort].split(':')[0].lower()} effort" if effort else ""))
+        self.rest.start(2500)
+        threading.Thread(target=self._warm_brain, daemon=True).start()
 
     def _forget(self):
         self.stop_flag.set()

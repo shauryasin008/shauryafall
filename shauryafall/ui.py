@@ -89,7 +89,7 @@ class Pill(QWidget):
 
     def set(self, state, text="", detail=""):
         self.state, self.text, self.detail = state, text, detail
-        size = min(430, QFontMetrics(font(14)).horizontalAdvance(text) + 6)
+        size = min(700 if state in ("done", "error") else 430, QFontMetrics(font(14)).horizontalAdvance(text) + 6)
         self.want = {"idle": 152, "listening": 236}.get(state, 116 + size)
         if state == "confirm":
             self.want = max(470, min(540, 70 + size))

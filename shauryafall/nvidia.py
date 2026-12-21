@@ -23,6 +23,7 @@ MAX_IMAGE = 130_000        # bytes; bigger pictures may be refused when sent inl
 EXTRA = """
 
 Your tools are called look, click, type, press, scroll, drag, open, switch_window, point and wait.
+Do not report what you did: after "type Rahul and press Greet" works, the whole answer is DONE.
 Copy each element id from the newest list, from the line that has the name you want.
 To enter numbers or text, click the place once and use type, not one button after another. In Calculator just type, such as 12*3=.
 The list shows only the window in front. If the task names or needs another window, use switch_window with part of its title (or open for an app) before you say it cannot be found. Never say a step is done unless the newest screenshot shows it.
@@ -195,7 +196,7 @@ class NvidiaBrain(Brain):
                     if said or nudged:
                         return said
                     nudged = True
-                    msgs.append({"role": "user", "content": "Go on with the task, or finish with one short sentence."})
+                    msgs.append({"role": "user", "content": "Go on with the task, or finish as you were told."})
                     continue
                 if said:
                     self.on_text(said)
