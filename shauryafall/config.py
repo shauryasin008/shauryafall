@@ -1,0 +1,29 @@
+"""Settings, kept in ~/.shauryafall/settings.json."""
+import json
+from pathlib import Path
+
+HOME = Path.home() / ".shauryafall"
+FILE = HOME / "settings.json"
+DEFAULTS = {
+    "consent": False,          # the user agreed that the screen goes to Claude
+    "mode": "do",              # "do" acts, "show" only points
+    "front_window_only": False,  # black out everything but the window in front
+    "speak": True,
+    "model": "sonnet",
+    "whisper": "small",
+    "language": None,          # None = detect; or "en", "hi" ...
+}
+
+
+class Settings(dict):
+    def __init__(self):
+        super().__init__(DEFAULTS)
+        try:
+            self.update(json.loads(FILE.read_text("utf-8")))
+        except (OSError, ValueError):
+            pass
+
+    def put(self, key, value):
+        self[key] = value
+        HOME.mkdir(parents=True, exist_ok=True)
+        FILE.write_text(json.dumps(self, indent=2), "utf-8")

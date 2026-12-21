@@ -1,0 +1,22 @@
+[project]
+name = "shauryafall"
+version = "0.1.0"
+description = "Talk to your Windows PC. Claude moves the arrow."
+requires-python = ">=3.12,<3.14"
+dependencies = [
+  "PySide6>=6.8",
+  "comtypes>=1.4.8",
+  "mss>=10",
+  "pillow>=11",
+  "mcp>=1.12,<2",
+  "uvicorn>=0.30",
+  "sounddevice>=0.5",
+  "numpy>=2",
+  "faster-whisper>=1.1",
+]
+
+[dependency-groups]
+dev = ["pytest>=8"]
+
+[tool.uv]
+package = false

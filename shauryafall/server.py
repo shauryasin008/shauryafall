@@ -1,0 +1,198 @@
+"""The tools Claude gets, served over MCP on this PC only, behind a random token."""
+import asyncio
+import secrets
+import socket
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
+
+import uvicorn
+from mcp.server.fastmcp import FastMCP, Image
+
+from .control import Control, ControlError
+from .safety import needs_yes
+
+
+class Server:
+    def __init__(self, control: Control, ui, settings):
+        self.c, self.ui, self.s = control, ui, settings
+        self.token = secrets.token_urlsafe(32)
+        self.pool = ThreadPoolExecutor(1, thread_name_prefix="hands")
+        self.pool.submit(control.start).result(20)
+        self.sock = socket.socket()
+        self.sock.bind(("127.0.0.1", 0))
+        self.port = self.sock.getsockname()[1]
+        self.mcp = FastMCP("fall", stateless_http=True)
+        self._tools()
+
+    @property
+    def config(self):
+        return {"mcpServers": {"fall": {"type": "http", "url": f"http://127.0.0.1:{self.port}/mcp",
+                                        "headers": {"Authorization": f"Bearer {self.token}"}}}}
+
+    def start(self):
+        inner, want = self.mcp.streamable_http_app(), f"Bearer {self.token}".encode()
+
+        async def app(scope, receive, send):
+            if scope["type"] == "http":
+                got = dict(scope["headers"]).get(b"authorization", b"")
+                if not secrets.compare_digest(got, want):
+                    await send({"type": "http.response.start", "status": 401, "headers": []})
+                    await send({"type": "http.response.body", "body": b""})
+                    return
+            await inner(scope, receive, send)
+        srv = uvicorn.Server(uvicorn.Config(app, log_config=None, lifespan="on"))
+        threading.Thread(target=lambda: srv.run(sockets=[self.sock]), daemon=True).start()
+        end = time.time() + 10
+        while not srv.started and time.time() < end:
+            time.sleep(0.05)
+
+    async def _run(self, fn, *a):
+        return await asyncio.get_running_loop().run_in_executor(self.pool, fn, *a)
+
+    async def _see(self, note="", wait=0.6):
+        await asyncio.sleep(wait)
+        jpg, text = await self._run(self.c.look)
+        return [f"{note}\n{text}" if note else text, Image(data=jpg, format="jpeg")]
+
+    def _may_act(self):
+        self.c.check()
+        if self.s["mode"] == "show":
+            raise ControlError("Show-only mode: you may only look and point. Tell the user what to do.")
+
+    async def _gate(self, action, what, t=None, **kw):
+        """Risky steps wait for the user's click on Allow."""
+        self._may_act()
+        if t:
+            exe, title = t.exe, t.title
+            kw.setdefault("label", t.label)
+        else:
+            _, exe, title = await self._run(self.c.front)
+        why = needs_yes(action, exe=exe, title=title, what=what, **kw)
+        if why:
+            ok = await asyncio.wrap_future(self.ui.ask(what or action, why, title))
+            self.c.check()
+            if not ok:
+                raise ControlError("The user said no to this step. Do not try another way. Ask what they want.")
+            if t is None and (await self._run(self.c.front))[1:] != (exe, title):
+                raise ControlError("The front window changed while waiting. Call look again.")
+
+    async def _fly(self, t, label):
+        self.ui.fly(t.x, t.y, label)
+        await asyncio.sleep(0.42)
+        self.c.check()
+
+    def _tools(self):
+        c, run = self.c, self._run
+        lock = asyncio.Lock()
+
+        def tool(**kw):
+            return self.mcp.tool(structured_output=False, **kw)
+
+        @tool()
+        async def look() -> list:
+            """See the screen: a screenshot plus the controls in the front window, with ids."""
+            async with lock:
+                return await self._see(wait=0)
+
+        @tool()
+        async def click(what: str, element: str = "", x: int | None = None, y: int | None = None,
+                        button: str = "left", count: int = 1) -> list:
+            """Click a control by id (best) or by screenshot x,y. `what` is a short honest description
+            the user sees, such as "Open the Files tab". count=2 is a double click."""
+            async with lock:
+                if button not in ("left", "right", "middle"):
+                    raise ControlError("button is left, right or middle")
+                t = await run(c.resolve, element or None, x, y)
+                await self._gate("click", what, t)
+                await self._fly(t, what)
+                # The screen may have changed while the user was deciding.
+                t2 = await run(c.resolve, element or None, x, y)
+                if (t2.exe, t2.label) != (t.exe, t.label):
+                    raise ControlError("The screen changed under that spot. Call look again.")
+                await run(c.click, t2, button, max(1, min(count, 3)))
+                self.ui.ping()
+                return await self._see(f"Clicked {t2.label or 'that spot'}.")
+
+        @tool(name="type")
+        async def type_(text: str, what: str = "Type", enter: bool = False) -> list:
+            """Type into the control that has focus. Click it first. enter=true presses Enter after.
+            In chat apps Enter sends the message."""
+            async with lock:
+                if len(text) > 4000:
+                    raise ControlError("Type at most 4000 characters at a time.")
+                label = await run(c.focus_label)
+                await self._gate("type", f'{what}: "{text[:120]}"', text=text, enter=enter, label=label)
+                await run(c.type, text)
+                if enter:
+                    await run(c.press, "enter")
+                return await self._see("Typed.")
+
+        @tool()
+        async def press(keys: str, what: str = "", times: int = 1) -> list:
+            """Press a key or shortcut, such as enter, ctrl+l, alt+tab, volumeup."""
+            async with lock:
+                label = await run(c.focus_label)
+                await self._gate("press", what or f"Press {keys}", keys=keys, label=label)
+                await run(c.press, keys, times)
+                return await self._see(f"Pressed {keys}.")
+
+        @tool()
+        async def scroll(direction: str, notches: int = 5, element: str = "",
+                         x: int | None = None, y: int | None = None) -> list:
+            """Scroll up, down, left or right over a control or point."""
+            async with lock:
+                self._may_act()
+                if direction not in ("up", "down", "left", "right"):
+                    raise ControlError("direction is up, down, left or right")
+                t = await run(c.resolve, element or None, x, y)
+                await self._fly(t, f"Scroll {direction}")
+                await run(c.scroll, t, direction, notches)
+                return await self._see()
+
+        @tool()
+        async def drag(what: str, x1: int, y1: int, x2: int, y2: int) -> list:
+            """Drag from one screenshot point to another."""
+            async with lock:
+                a = await run(c.resolve, None, x1, y1)
+                b = await run(c.resolve, None, x2, y2)
+                for t in (a, b):
+                    await self._gate("click", what, t)
+                await self._fly(a, what)
+                self.ui.fly(b.x, b.y, what)
+                await run(c.drag, a, b)
+                return await self._see("Dragged.")
+
+        @tool(name="open")
+        async def open_(name: str) -> list:
+            """Open an app from the Start menu by name, or a website by address."""
+            async with lock:
+                self._may_act()
+                if any(k in name.lower() for k in ("powershell", "command prompt", "terminal", "registry")):
+                    if not await asyncio.wrap_future(self.ui.ask(f"Open {name}", "open a system tool", "")):
+                        raise ControlError("The user said no.")
+                self.ui.state("working", f"Open {name}")
+                got = await run(c.open, name)
+                return await self._see(f"Opened {got}. If it is still loading, use wait.", 2.0)
+
+        @tool()
+        async def switch_window(title: str) -> list:
+            """Bring an open window to the front by part of its title."""
+            async with lock:
+                self._may_act()
+                return await self._see(f"In front: {await run(c.focus_window, title)}")
+
+        @tool()
+        async def point(label: str, element: str = "", x: int | None = None, y: int | None = None) -> str:
+            """Fly the arrow to something and show a label, without clicking. For "show me how"."""
+            async with lock:
+                t = await run(c.resolve, element or None, x, y)
+                self.ui.fly(t.x, t.y, label)
+                await asyncio.sleep(2.2)
+                return "Shown."
+
+        @tool()
+        async def wait(seconds: float = 2) -> list:
+            """Wait up to 10 seconds for something to load, then look."""
+            async with lock:
+                return await self._see(wait=max(0.2, min(seconds, 10)))
