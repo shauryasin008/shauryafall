@@ -24,6 +24,7 @@ u32.WindowFromPoint.restype = w.HWND
 u32.GetForegroundWindow.restype = w.HWND
 u32.GetAncestor.argtypes = [w.HWND, w.UINT]
 u32.GetAncestor.restype = w.HWND
+u32.PostMessageW.argtypes = [w.HWND, w.UINT, w.WPARAM, w.LPARAM]
 u32.VkKeyScanW.argtypes = [w.WCHAR]
 u32.VkKeyScanW.restype = ctypes.c_short
 k32.OpenProcess.restype = w.HANDLE
@@ -85,6 +86,8 @@ class Target:
     label: str
     exe: str
     title: str
+    com: object = None      # the control itself, when Windows knows it
+    kind: str = ""
 
 
 @dataclass
@@ -270,7 +273,7 @@ class Control:
     def resolve(self, element=None, x=None, y=None, guard=True) -> Target:
         """Turn an element id or screenshot point into a checked screen point."""
         self.check()
-        label, el = "", None
+        label, el, com, kind = "", None, None, ""
         if element:
             el = self.els.get(element)
             if not el:
@@ -285,13 +288,14 @@ class Control:
             if rect[2] <= rect[0]:
                 raise ControlError("That control is not visible now. Call look again.")
             px, py = self._mid(rect)
-            label = el.name
+            label, com, kind = el.name, el.com, el.kind
         elif x is not None and y is not None:
             px, py = self.to_screen(x, y)
             try:
-                label = self.uia.ElementFromPoint(self.m.tagPOINT(px, py)).CurrentName or ""
+                com = self.uia.ElementFromPoint(self.m.tagPOINT(px, py))
+                label, kind = com.CurrentName or "", TYPES.get(com.CurrentControlType, "")
             except Exception:
-                label = ""
+                label, com = "", None
         else:
             raise ControlError("Give an element id, or both x and y.")
         h = u32.GetAncestor(u32.WindowFromPoint(w.POINT(px, py)), 2)
@@ -301,7 +305,8 @@ class Control:
             f = u32.GetForegroundWindow()
             if h and f and self.pid(h) != self.pid(f):
                 raise ControlError("Another window covers that control. Call look again.")
-        return Target(px, py, re.sub(r"\s+", " ", label)[:80], self.exe(h) if h else "", self.title(h) if h else "")
+        return Target(px, py, re.sub(r"\s+", " ", label)[:80], self.exe(h) if h else "",
+                      self.title(h) if h else "", com, kind)
 
     # ---- acting ----------------------------------------------------------
     @staticmethod
@@ -339,7 +344,67 @@ class Control:
                 raise ControlError("The user is using the mouse. Wait a moment, then look again.")
             a = b
 
-    def click(self, t: Target, button="left", count=1):
+    def _pattern(self, com, name):
+        ids = {"Invoke": 10000, "ExpandCollapse": 10005, "SelectionItem": 10010, "Toggle": 10015}
+        p = com.GetCurrentPattern(ids[name])
+        return p.QueryInterface(getattr(self.m, f"IUIAutomation{name}Pattern")) if p else None
+
+    def press_control(self, t: Target, count=1):
+        """Work the control through Windows, so the user's pointer never moves.
+        Returns False when the control offers no such way."""
+        com, kind = t.com, t.kind
+        if not com:
+            return False
+        if kind == "textbox" and count == 1:
+            try:
+                com.SetFocus()
+                for _ in range(10):        # browsers report focus a moment late
+                    if com.CurrentHasKeyboardFocus:
+                        return True
+                    time.sleep(0.05)
+                return False
+            except Exception:
+                return False
+        if kind in ("document", "slider", "spinner"):
+            return False
+        order = ["Invoke", "Toggle", "SelectionItem", "ExpandCollapse"]
+        if count == 1 and kind in ("item", "row", "tree item", "tab", "radio"):
+            order = ["SelectionItem", "Invoke", "Toggle", "ExpandCollapse"]
+        elif kind == "dropdown":
+            order = ["ExpandCollapse", "Invoke"]
+        if count > 1:
+            order = ["Invoke"]
+        walk = self.uia.ControlViewWalker
+        for _ in range(3):                 # the words inside a link belong to the link
+            for name in order:
+                try:
+                    p = self._pattern(com, name)
+                except Exception:
+                    p = None
+                if not p:
+                    continue
+                try:
+                    if name == "ExpandCollapse":
+                        p.Collapse() if p.CurrentExpandCollapseState == 1 else p.Expand()
+                    else:
+                        getattr(p, {"SelectionItem": "Select"}.get(name, name))()
+                    return True
+                except Exception as e:
+                    # A timeout means the press landed and the app is busy. Never press twice.
+                    if getattr(e, "hresult", 0) & 0xFFFFFFFF == 0x80131505:
+                        return True
+            if kind not in ("text", ""):
+                break
+            try:
+                com = walk.GetParentElement(com)
+                kind = TYPES.get(com.CurrentControlType, "")
+            except Exception:
+                break
+        return False
+
+    def click(self, t: Target, button="left", count=1, real_mouse=False):
+        if button == "left" and count < 3 and not real_mouse and self.press_control(t, count):
+            return
         back = self._wait_for_hand()
         down, up = {"left": (2, 4), "right": (8, 16), "middle": (32, 64)}[button]
         u32.SetCursorPos(t.x, t.y)
@@ -368,7 +433,32 @@ class Control:
             self._send(self._mouse(4))
             u32.SetCursorPos(*back)
 
+    def _patch(self, t):
+        """A small picture around the target, to see whether a scroll did anything. Stays here."""
+        with mss.mss() as s:
+            m = s.monitors[1]
+            l, tp = max(m["left"], t.x - 250), max(m["top"], t.y - 200)
+            return s.grab({"left": l, "top": tp, "width": min(500, m["left"] + m["width"] - l),
+                           "height": min(400, m["top"] + m["height"] - tp)}).rgb
+
+    def _post_wheel(self, t, direction, notches):
+        h = u32.WindowFromPoint(w.POINT(t.x, t.y))
+        if not h:
+            return False
+        before = self._patch(t)
+        msg = 0x020A if direction in ("up", "down") else 0x020E
+        step = 120 if direction in ("up", "right") else -120
+        where = ((t.y & 0xFFFF) << 16) | (t.x & 0xFFFF)
+        for _ in range(max(1, min(notches, 30))):
+            self.check()
+            u32.PostMessageW(h, msg, (step & 0xFFFF) << 16, where)
+            time.sleep(0.02)
+        time.sleep(0.35)
+        return self._patch(t) != before
+
     def scroll(self, t: Target, direction, notches):
+        if self._post_wheel(t, direction, notches):
+            return
         back = self._wait_for_hand()
         u32.SetCursorPos(t.x, t.y)
         try:

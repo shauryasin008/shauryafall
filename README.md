@@ -34,7 +34,7 @@ If another app owns Ctrl+Space, it uses Ctrl+Shift+Space. The pill tells you whi
 
 - Main monitor only.
 - It cannot control windows running as administrator.
-- It borrows your mouse for a moment for each click, then puts it back.
+- Claude has its own arrow and presses most things without touching your pointer. A few things have no such way (right-clicks, dragging, games, some drawn-on screens). For those it borrows your mouse for a moment, then puts it back.
 
 ## Code
 

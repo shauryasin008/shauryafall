@@ -201,7 +201,7 @@ class Arrow(QWidget):
         self.a = self.pos_ if self.isVisible() and self.pos_ else QPointF(home)
         self.b = QPointF(g.x() + px / dpr, g.y() + py / dpr)
         self.label, self.t0, self.ring = label[:48], time.time(), 0.0
-        self.quiet = self.t0 + 6
+        self.quiet = self.t0 + 90       # stays for the whole task; rest() sends it away
         self.resize(self.PAD * 2 + 50 + QFontMetrics(font(13, True)).horizontalAdvance(self.label), 96)
         self._tick()
         if not self.isVisible():
@@ -209,6 +209,15 @@ class Arrow(QWidget):
             hide_from_capture(self)
         self.raise_()
         self.timer.start()
+
+    def begin(self, home):
+        """Step out of the pill when a task starts."""
+        if not self.isVisible():
+            dpr, g = QGuiApplication.primaryScreen().devicePixelRatio(), QGuiApplication.primaryScreen().geometry()
+            self.fly((home.x() + 70 - g.x()) * dpr, (home.y() - 80 - g.y()) * dpr, "", home)
+
+    def rest(self, after=1.2):
+        self.quiet = time.time() + after
 
     def ping(self):
         self.ring = time.time()

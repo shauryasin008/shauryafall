@@ -216,6 +216,7 @@ class App(QObject):
         self.box.close_()
         self.box.add(text, "you")
         self._state("thinking", text)
+        self.arrow.begin(self.pill.geometry().center())
         threading.Thread(target=self._send, args=(text,), daemon=True).start()
 
     def _send(self, text):
@@ -230,7 +231,7 @@ class App(QObject):
         if self.tts:
             self.tts.stop()
         threading.Thread(target=self.brain.interrupt, daemon=True).start()
-        self.arrow.quiet = 0
+        self.arrow.rest(0)
         self.pill.set("done", "Stopped")
         self.rest.start(1800)
 
@@ -238,6 +239,7 @@ class App(QObject):
         if self.stop_flag.is_set() or self.talking:
             return
         text = text or "Done."
+        self.arrow.rest()
         self.box.add(text, "bad" if bad else "it")
         self.pill.set("error" if bad else "done", "That didn't work" if bad else "Done")
         self.rest.start(2500)

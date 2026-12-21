@@ -97,9 +97,10 @@ class Server:
 
         @tool()
         async def click(what: str, element: str = "", x: int | None = None, y: int | None = None,
-                        button: str = "left", count: int = 1) -> list:
+                        button: str = "left", count: int = 1, real_mouse: bool = False) -> list:
             """Click a control by id (best) or by screenshot x,y. `what` is a short honest description
-            the user sees, such as "Open the Files tab". count=2 is a double click."""
+            the user sees, such as "Open the Files tab". count=2 is a double click. This leaves the user's own pointer alone; only if a
+            click clearly did nothing, repeat it with real_mouse=true."""
             async with lock:
                 if button not in ("left", "right", "middle"):
                     raise ControlError("button is left, right or middle")
@@ -110,7 +111,7 @@ class Server:
                 t2 = await run(c.resolve, element or None, x, y)
                 if (t2.exe, t2.label) != (t.exe, t.label):
                     raise ControlError("The screen changed under that spot. Call look again.")
-                await run(c.click, t2, button, max(1, min(count, 3)))
+                await run(c.click, t2, button, max(1, min(count, 3)), real_mouse)
                 self.ui.ping()
                 return await self._see(f"Clicked {t2.label or 'that spot'}.")
 
