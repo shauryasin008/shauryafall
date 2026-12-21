@@ -9,12 +9,16 @@ It uses the Claude Code app you are already signed in to, so there is no API key
 1. Install [Claude Code](https://claude.com/claude-code) and sign in. Install uv: `winget install astral-sh.uv`
 2. Double-click `Shaurya Fall.cmd`. The first start downloads the speech model (about 500 MB).
 
+To make a real app with a Desktop shortcut: `uv sync`, then `uv run python build.py`. It goes in your user folder, under `ShauryaFall`.
+
 | Do this | What happens |
 |---|---|
 | Hold **Ctrl+Space**, talk, let go | It starts working |
-| Tap Ctrl+Space, or click the pill | Type instead |
+| Tap Ctrl+Space, or click the pill | Open the chat and type |
 | Press **Esc twice** | Everything stops |
 | Right-click the pill | Show-only mode, privacy, voice, model, quit |
+
+Replies are text in the chat window. To hear them too, right-click the pill and tick "Speak replies".
 
 If another app owns Ctrl+Space, it uses Ctrl+Shift+Space. The pill tells you which at start.
 
@@ -41,7 +45,8 @@ If another app owns Ctrl+Space, it uses Ctrl+Shift+Space. The pill tells you whi
 | `shauryafall/control.py` | Screen, mouse, keyboard |
 | `shauryafall/safety.py` | When to ask you first |
 | `shauryafall/voice.py` | Speech to text |
-| `shauryafall/ui.py` | Pill, arrow, type box |
+| `shauryafall/ui.py` | Pill and arrow |
+| `shauryafall/chat.py` | Chat window |
 
 Tests: `python -m pytest`. Real test with Claude on a small window: `python -m tests.live`.
 

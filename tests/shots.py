@@ -4,16 +4,17 @@ import math
 import sys
 import time
 
-from PySide6.QtCore import QPoint, QPointF
+from PySide6.QtCore import QPoint, QPointF, Qt
 from PySide6.QtGui import QColor, QPainter, QPixmap
 from PySide6.QtWidgets import QApplication
 
+from shauryafall.chat import Chat
 from shauryafall.ui import Arrow, Pill
 
 app = QApplication([])
 pill, arrow = Pill(), Arrow()
 pill.timer.stop()
-sheet = QPixmap(640, 560)
+sheet = QPixmap(1080, 560)
 sheet.fill(QColor("#7FA3B5"))
 p, y = QPainter(sheet), 20
 for i in range(26):
@@ -31,5 +32,20 @@ arrow.label, arrow.ring = "Open the Files tab", time.time() - 0.2
 arrow.resize(260, 96)
 arrow.pos_ = QPointF()
 arrow.render(p, QPoint(360, 40))
+chat = Chat()
+for i in range(70):         # also checks that old messages are dropped
+    chat.add(f"old {i}", "it")
+assert chat.count == 60
+for m in (("Hey, how are you?", "you"), ("Good! Tell me what to do.", "it"),
+          ("YouTube kholo aur lo-fi music chalao", "you"),
+          ("Lo-fi music is playing on YouTube. <b>This stays plain text</b> and a longer answer wraps onto more lines.", "it"),
+          ("Close the tab", "you"), ("I could not find that tab.", "bad")):
+    chat.add(*m)
+chat.setAttribute(Qt.WA_DontShowOnScreen)
+chat.show()
+for _ in range(20):
+    app.processEvents()
+    time.sleep(0.01)
+chat.render(p, QPoint(640, 30))
 p.end()
 sheet.save(sys.argv[1])

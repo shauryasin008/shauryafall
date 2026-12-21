@@ -1,4 +1,4 @@
-"""The pill, the arrow and the type box."""
+"""The pill and the arrow."""
 import ctypes
 import math
 import time
@@ -6,7 +6,7 @@ from collections import deque
 
 from PySide6.QtCore import QPointF, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QGuiApplication, QLinearGradient, QPainter, QPainterPath, QPen
-from PySide6.QtWidgets import QLineEdit, QWidget
+from PySide6.QtWidgets import QWidget
 
 INK, PAPER, MUTE = QColor(18, 20, 24, 244), QColor("#F4F1EA"), QColor("#9BA1AB")
 HOT, WARM = QColor("#FF5A3C"), QColor("#FFB02E")
@@ -251,49 +251,3 @@ class Arrow(QWidget):
             p.setPen(PAPER)
             p.setFont(f)
             p.drawText(r, Qt.AlignCenter, self.label)
-
-
-class AskBox(QLineEdit):
-    """Type instead of talking."""
-    sent = Signal(str)
-
-    def __init__(self):
-        super().__init__(None)
-        self.setWindowFlags(Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool)
-        self.setAttribute(Qt.WA_TranslucentBackground)
-        self.setPlaceholderText("What should I do?")
-        self.setFont(font(15))
-        self.setStyleSheet("QLineEdit{background:#121418;color:#F4F1EA;border:1px solid #FFB02E;"
-                           "border-radius:22px;padding:0 20px;selection-background-color:#FF5A3C}")
-        self.resize(460, 46)
-        self.returnPressed.connect(self._go)
-        self.back = 0
-
-    def open_at(self, pill):
-        self.back = ctypes.windll.user32.GetForegroundWindow()
-        self.clear()
-        self.move(pill.geometry().center().x() - 230, pill.y() - 58)
-        self.show()
-        self.activateWindow()
-        self.setFocus()
-
-    def _close(self):
-        self.hide()
-        ctypes.windll.user32.SetForegroundWindow(ctypes.c_void_p(self.back))
-
-    def _go(self):
-        t = self.text().strip()
-        self._close()
-        if t:
-            self.sent.emit(t)
-
-    def keyPressEvent(self, e):
-        if e.key() == Qt.Key_Escape:
-            self._close()
-        else:
-            super().keyPressEvent(e)
-
-    def focusOutEvent(self, e):
-        super().focusOutEvent(e)
-        if e.reason() != Qt.PopupFocusReason:
-            self.hide()

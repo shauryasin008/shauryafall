@@ -10,10 +10,11 @@ from PySide6.QtGui import QIcon, QPainter, QPixmap
 from PySide6.QtWidgets import QApplication, QMenu, QMessageBox, QSystemTrayIcon
 
 from .brain import Brain
+from .chat import Chat
 from .config import HOME, Settings
 from .control import Control
 from .server import Server
-from .ui import Arrow, AskBox, Pill, paint_logo
+from .ui import Arrow, Pill, paint_logo
 from .voice import Voice
 
 u32 = ctypes.windll.user32
@@ -51,7 +52,7 @@ class App(QObject):
     def __init__(self, qt):
         super().__init__()
         self.qt, self.s = qt, Settings()
-        self.pill, self.arrow, self.box = Pill(), Arrow(), AskBox()
+        self.pill, self.arrow, self.box = Pill(), Arrow(), Chat()
         self.stop_flag = threading.Event()
         self.control = Control(self.stop_flag, lambda: self.s["front_window_only"])
         self.server = Server(self.control, self, self.s)
@@ -67,7 +68,7 @@ class App(QObject):
         self.s_level.connect(self.pill.level)
         self.s_heard.connect(self._heard)
         self.s_done.connect(self._done)
-        self.pill.clicked.connect(lambda: self.box.open_at(self.pill))
+        self.pill.clicked.connect(lambda: self.box.toggle(self.pill))
         self.pill.menu.connect(self._popup)
         self.pill.answered.connect(self._answer)
         self.box.sent.connect(self.run)
@@ -112,7 +113,7 @@ class App(QObject):
                 return self.quit()
             self.s.put("consent", True)
         k = self.hot.name
-        self.pill.set("done", f"Hold {k} and talk. Click me to type." if k else "Click me to type.")
+        self.pill.set("done", f"Hold {k} and talk. Click me to chat." if k else "Click me to chat.")
         self.rest.start(6000)
         threading.Thread(target=self._warm_brain, daemon=True).start()
 
@@ -212,6 +213,8 @@ class App(QObject):
     def run(self, text):
         if text.lower().strip(" .!।") in ("stop", "cancel", "ruko", "बंद करो", "रुको"):
             return self.halt()
+        self.box.close_()
+        self.box.add(text, "you")
         self._state("thinking", text)
         threading.Thread(target=self._send, args=(text,), daemon=True).start()
 
@@ -234,9 +237,12 @@ class App(QObject):
     def _done(self, text, bad):
         if self.stop_flag.is_set() or self.talking:
             return
-        self.pill.set("error" if bad else "done", text or "Done")
-        self.rest.start(max(3500, min(12000, len(text) * 80)))
-        if text and self.s["speak"] and not bad:
+        text = text or "Done."
+        self.box.add(text, "bad" if bad else "it")
+        self.pill.set("error" if bad else "done", "That didn't work" if bad else "Done")
+        self.rest.start(2500)
+        self.box.peek(self.pill, max(6000, min(20000, len(text) * 90)))
+        if self.s["speak"] and not bad:
             if not self.tts:
                 from PySide6.QtTextToSpeech import QTextToSpeech
                 self.tts = QTextToSpeech(self)
@@ -274,6 +280,7 @@ class App(QObject):
         self.stop_flag.set()
         self._answer(False)
         self.brain.reset()
+        self.box.clear()
         self.pill.set("done", "Fresh start")
         self.rest.start(1500)
 
@@ -284,8 +291,36 @@ class App(QObject):
         self.qt.quit()
 
 
+def selftest():
+    """Check every part of the packaged app without touching the screen. Writes app.log."""
+    import numpy as np
+    s = Settings()
+    c = Control(threading.Event())
+    srv = Server(c, None, s)
+    srv.start()
+    print("controls ready, windows:", len(c.windows()), "| controls read:", len(srv.pool.submit(c.look).result(20)[1]))
+    v = Voice(s, lambda _: None)
+    v.text(np.random.default_rng(0).normal(0, 0.05, 32000).astype("float32"))
+    v.start()
+    time.sleep(0.4)
+    print("speech model ready, mic samples:", len(v.stop()))
+    done, res = threading.Event(), []
+    b = Brain(srv, s, lambda t: None, lambda t, bad: (res.extend((t, bad)), done.set()))
+    b.send("Reply with the single word ready. Use no tools.")
+    done.wait(40)
+    print("claude:", res, b.info.get("mcp_servers"), "key:", b.info.get("apiKeySource"))
+    b.reset()
+    ok = bool(res) and "ready" in res[0].lower() and not res[1]
+    print("SELFTEST", "PASS" if ok else "FAIL", flush=True)
+    return 0 if ok else 1
+
+
 def main():
     HOME.mkdir(parents=True, exist_ok=True)
+    if sys.stderr is None or sys.stdout is None:      # a windowed app has no console
+        sys.stdout = sys.stderr = open(HOME / "app.log", "w", encoding="utf-8", buffering=1)
+    if "--selftest" in sys.argv:
+        return selftest()
     qt = QApplication(sys.argv)
     qt.setQuitOnLastWindowClosed(False)
     lock = QLockFile(str(HOME / "app.lock"))

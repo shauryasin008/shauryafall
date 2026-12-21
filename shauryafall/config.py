@@ -8,7 +8,7 @@ DEFAULTS = {
     "consent": False,          # the user agreed that the screen goes to Claude
     "mode": "do",              # "do" acts, "show" only points
     "front_window_only": False,  # black out everything but the window in front
-    "speak": True,
+    "speak": False,          # replies are text; the menu can turn a voice on
     "model": "sonnet",
     "whisper": "small",
     "language": None,          # None = detect; or "en", "hi" ...
