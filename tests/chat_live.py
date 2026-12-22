@@ -10,7 +10,7 @@ from shauryafall import away
 from shauryafall.brain import HEARD, Brain
 from shauryafall.control import Control
 from shauryafall.server import Server
-from tests.live import FakeUI
+from tests.live import FakeUI, fence
 
 
 class UI(FakeUI):
@@ -23,7 +23,7 @@ out.write_text("", "utf-8")
 fx = subprocess.Popen([sys.executable, "tests/practice_chat.py", str(out)])
 time.sleep(2.5)
 s = {"mode": "do", "model": (sys.argv + ["claude-opus-5-5"])[1], "effort": "low", "ask_less": True, "only_me": True}
-c = Control(threading.Event(), lambda: True)
+c = fence(Control(threading.Event(), lambda: True))
 srv = Server(c, UI(), s)
 srv.start()
 done = threading.Event()

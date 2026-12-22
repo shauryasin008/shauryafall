@@ -9,7 +9,7 @@ from concurrent.futures import Future
 from pathlib import Path
 
 from shauryafall.brain import Brain
-from shauryafall.control import Control
+from shauryafall.control import Control, ControlError
 from shauryafall.server import Server
 
 
@@ -26,6 +26,17 @@ class FakeUI:
         f = Future()
         f.set_result(False)
         return f
+
+
+def fence(c):
+    """In a live test, hands and keys work on the pretend chat only; the rest of the PC is the user's."""
+    for name in ("click", "type", "press", "scroll", "drag", "open"):
+        def only(*a, real=getattr(c, name), **k):
+            if c.front()[2] != "Practice chat":
+                raise ControlError("Only the Practice chat window may be used. Stop now.")
+            return real(*a, **k)
+        setattr(c, name, only)
+    return c
 
 
 def main():

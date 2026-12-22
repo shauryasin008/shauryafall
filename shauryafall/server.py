@@ -32,7 +32,7 @@ def write_note(question, answer):
 class Server:
     def __init__(self, control: Control, ui, settings):
         self.c, self.ui, self.s = control, ui, settings
-        self.chat, self.now, self.seen = None, "", None      # the chat being answered, the running task, the last picture
+        self.chat, self.now, self.seen, self.at = None, "", None, None      # the chat being answered, the running task, the last picture
         self.token = secrets.token_urlsafe(32)
         self.pool = ThreadPoolExecutor(1, thread_name_prefix="hands")
         self.pool.submit(control.start).result(20)
@@ -69,6 +69,7 @@ class Server:
 
     async def _see(self, note="", wait=0.6):
         await asyncio.sleep(wait)
+        self.at = (await self._run(self.c.front))[0]      # keys go to this window or nowhere
         jpg, text = await self._run(self.c.look)
         self.seen = jpg
         return [f"{note}\n{text}" if note else text, Image(data=jpg, format="jpeg")]
@@ -81,6 +82,12 @@ class Server:
     @property
     def watching(self):
         return self.now.startswith(WATCH)
+
+    async def _same_window(self):
+        """Another window can come to the front between looking and typing. Words must not land in it."""
+        if self.at and (await self._run(self.c.front))[0] != self.at:
+            raise ControlError("Another window came to the front, so nothing more was typed. Call look, go back to the right window "
+                               "and click the box again. If this keeps happening, stop: the user is using the PC.")
 
     async def _only_chat(self, ok=True):
         """While answering for the user it may touch the chat window and nothing else, whatever a message asks for."""
@@ -158,21 +165,24 @@ class Server:
                 return await self._see(f"Clicked {t2.label or 'that spot'}.")
 
         @tool(name="type")
-        async def type_(text: str, what: str = "Type", enter: bool = False) -> list:
+        async def type_(text: str, what: str = "Type", enter: bool = False, ai_reply: bool = False) -> list:
             """Type into the control that has focus. Click it first. enter=true presses Enter after.
-            In chat apps Enter sends the message."""
+            In chat apps Enter sends the message. ai_reply=true only for a chat reply that you made up yourself and that goes out
+            without the user giving its words; the app then labels it. Never for words the user dictated."""
             async with lock:
                 if len(text) > 4000:
                     raise ControlError("Type at most 4000 characters at a time.")
                 await self._only_chat()
                 if is_private(text, self.now) and not CHATS.search(" ".join((await run(c.front))[1:])):
                     raise ControlError(ONLY_CHAT)
-                if self.watching:
+                if self.watching or ai_reply:
                     text = ai_label(text)
                 label = await run(c.focus_label)
                 await self._gate("type", f'{what}: "{text[:120]}"', text=text, enter=enter, label=label)
+                await self._same_window()
                 await run(c.type, text)
                 if enter:
+                    await self._same_window()
                     await run(c.press, "enter")
                 return await self._see("Typed.")
 
@@ -183,6 +193,7 @@ class Server:
                 await self._only_chat(keys.lower() in KEYS)
                 label = await run(c.focus_label)
                 await self._gate("press", what or f"Press {keys}", keys=keys, label=label)
+                await self._same_window()
                 await run(c.press, keys, times)
                 return await self._see(f"Pressed {keys}.")
 
