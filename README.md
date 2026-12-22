@@ -84,3 +84,7 @@ Say "I'm busy, talk to Asha for me". It answers the open chat as your AI assista
 never pretends to be you. It touches only that chat window, tells you out loud when something matters, and stops on "stop",
 double Esc, or after an hour. Right-click the pill and choose **People** to write each person's name on WhatsApp, Instagram and Snapchat; it opens the right chat without asking. The list is encrypted on your PC. The text
 is part of what Claude is told. Anything about your partner is written only in the chat with them, and the log never holds what you say.
+
+## It learns how you work
+
+Tell it how you like something done and it remembers. See or delete the rules under **What I have learned from you** in the pill's menu. They are encrypted on your PC and are part of what Claude is told.

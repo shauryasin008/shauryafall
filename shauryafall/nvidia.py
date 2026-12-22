@@ -12,6 +12,7 @@ import httpx
 from PIL import Image
 
 from .brain import PROMPT, Brain
+from .learned import told
 from .config import HOME
 
 URL = "https://integrate.api.nvidia.com/v1/chat/completions"
@@ -22,7 +23,7 @@ MAX_STEPS = 40
 MAX_IMAGE = 130_000        # bytes; bigger pictures may be refused when sent inline
 EXTRA = """
 
-Your tools are called look, click, type, press, scroll, drag, open, switch_window, point, wait, note, show_notes, tell, chat_start and chat_stop.
+Your tools are called look, click, type, press, scroll, drag, open, switch_window, point, wait, note, show_notes, learn, tell, chat_start and chat_stop.
 Do not report what you did: after "type Rahul and press Greet" works, the whole answer is DONE.
 Copy each element id from the newest list, from the line that has the name you want.
 To enter numbers or text, click the place once and use type, not one button after another. In Calculator just type, such as 12*3=.
@@ -185,7 +186,7 @@ class NvidiaBrain(Brain):
             self.tools = [{"type": "function", "function": {
                 "name": t.name, "description": t.description, "parameters": simple(t.inputSchema)}}
                 for t in await self.srv.mcp.list_tools()]
-        msgs = [{"role": "system", "content": PROMPT + EXTRA}, *self.past, {"role": "user", "content": text}]
+        msgs = [{"role": "system", "content": "\n\n".join(x for x in (PROMPT + EXTRA, told()) if x)}, *self.past, {"role": "user", "content": text}]
         nudged, front = False, await self._window()
         async with httpx.AsyncClient(timeout=httpx.Timeout(120, connect=15)) as http:
             for _ in range(MAX_STEPS):

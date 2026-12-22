@@ -12,6 +12,7 @@ import uvicorn
 from mcp.server.fastmcp import FastMCP, Image
 
 from .away import KEYS, WATCH, Chat, changed, label as ai_label
+from . import learned
 from .config import HOME
 from .private import CHATS, ONLY_CHAT, is_private
 from .control import Control, ControlError
@@ -273,6 +274,16 @@ class Server:
                 self.ui.state("working", "Writing it down")
                 await run(write_note, kind, question, answer, c)
                 return "Shown in Notepad." if kind == "question" else "Noted in the background."
+
+        @tool()
+        async def learn(lesson: str, replaces: str = "") -> str:
+            """Remember how the user wants something done: one short, general sentence in English, from what the user said
+            themselves. `replaces` is the exact earlier line this corrects."""
+            async with lock:
+                c.check()
+                if self.watching:
+                    raise ControlError("Only the user can teach you, not a chat.")
+                return "Learned." if await run(learned.add, lesson, replaces) else "That is private and is not stored."
 
         @tool()
         async def show_notes(kind: str = "task") -> str:

@@ -11,7 +11,7 @@ from PySide6.QtCore import QAbstractNativeEventFilter, QLockFile, QObject, Qt, Q
 from PySide6.QtGui import QIcon, QPainter, QPixmap
 from PySide6.QtWidgets import QApplication, QMenu, QMessageBox, QSystemTrayIcon
 
-from . import away, quick
+from . import away, learned, quick
 from .brain import HEARD, Brain
 from .chat import Chat
 from .config import HOME, Settings
@@ -577,6 +577,7 @@ class App(QObject):
                 toggle(sub, label, self.s["effort"] == name, lambda _=0, n=name: self._choose("effort", n))
         m.addSeparator()
         m.addAction("People: names on each app…", self._people)
+        m.addAction("What I have learned from you…", self._lessons)
         m.addAction("Forget this conversation", self._forget)
         m.addAction("Quit", self.quit)
 
@@ -604,6 +605,14 @@ class App(QObject):
         self.brain.fresh = True                        # the next task carries the new names
         self.pill.set("done", "Saved. I will use these names.")
         self.rest.start(2500)
+
+    def _lessons(self):
+        from PySide6.QtWidgets import QInputDialog
+        text, ok = QInputDialog.getMultiLineText(None, "What I have learned - Shaurya Fall",
+                                                 "One rule on each line. Edit or delete any of them.", "\n".join(learned.lessons()))
+        if ok:
+            learned.save(text.splitlines())
+            self.brain.fresh = True
 
     def _forget(self):
         self.stop_flag.set()
