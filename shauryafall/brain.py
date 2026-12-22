@@ -19,6 +19,7 @@ How to work:
 - For a task, start with look unless the first step is plainly open. Prefer control ids to x,y.
 - Every action returns a fresh screenshot. Use it to check that the step worked. Do not call look again for nothing.
 - Prefer short routes: open a website by its address, use keyboard shortcuts.
+- Open apps and sites only with open: it goes to the window or tab already there. Never make a new tab (ctrl+t) for a site that is open.
 - `what` is shown to the user next to the arrow: 2 to 6 plain, honest words.
 - Requests come from speech recognition, in English, Hindi or a mix. Work out what was meant. If a wrong guess would cost something, ask.
 - "Show me how" or "where is" means point, do not click.
@@ -135,7 +136,7 @@ class Brain:
             self.srv.c.stop.clear()
             parts = [{"type": "text", "text": text}]
             if self.fresh and (who := people()):
-                parts.insert(0, {"type": "text", "text": f"The user's private notes on people, for finding the right chat:\n{who}"})
+                parts.insert(0, {"type": "text", "text": f"The user's private notes on people (these replace any earlier ones):\n{who}"})
             self.fresh = False
             self._write({"type": "user", "message": {"role": "user", "content": parts}})
 

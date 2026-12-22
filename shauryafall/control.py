@@ -81,6 +81,18 @@ def default_browser():
     return re.match(r'"([^"]+)"|(\S+)', cmd).group(0).strip('"')
 
 
+def site_name(url):
+    """"snapchat" for https://www.snapchat.com or snapchat.com/web; "" for a particular page, which must really be opened."""
+    m = re.match(r"(?:https?://)?(?:www\.|web\.)?([\w-]+)\.com(?:/web)?/?$", url, re.I)
+    return m[1].lower() if m else ""
+
+
+def shows(title, name):
+    """Is this window or tab title that app or site? "(2) Instagram • Chats" is; "fix the snapchat bug" is not."""
+    t = re.sub(r"^\(\d+\+?\)\s*", "", title.strip().lower())
+    return any(re.match(rf"{re.escape(name.lower())}(?![\w.])", part.strip()) for part in re.split(r"[|•·–—]| - ", t))
+
+
 class ControlError(Exception):
     """A plain message for the model."""
 
@@ -555,6 +567,54 @@ class Control:
                 raise ControlError(f"Windows would not bring {t!r} to the front.")
         raise ControlError(f"No open window matches {name!r}.")
 
+    def _bring(self, h):
+        if u32.IsIconic(h):
+            u32.ShowWindow(h, 9)
+        self._tap([VK["alt"]])      # Windows only lets an active app change the front window
+        u32.SetForegroundWindow(h)
+        time.sleep(0.3)
+        return u32.GetForegroundWindow() == h
+
+    def reuse(self, name):
+        """Go to it if it is already open, as a window or a browser tab. Returns its title, or None."""
+        wins = self.windows()
+        if name == "browser":
+            exe = os.path.basename(default_browser()).lower()
+            return next((t for h, t in wins if self.exe(h).lower() == exe and self._bring(h)), None)
+        site = site_name(name) or ("" if "." in name or ":" in name else name.strip())
+        if not site:
+            return None
+        for h, t in wins:
+            if shows(t, site) and self._bring(h):
+                return t
+        for h, _ in wins:           # a tab behind the one showing
+            try:
+                tabs = self.uia.ElementFromHandle(h).FindAll(4, self.uia.CreatePropertyCondition(30003, 50019))
+                for i in range(tabs.Length):
+                    tab = tabs.GetElement(i)
+                    if shows(tab.CurrentName or "", site) and self._bring(h):
+                        self._pattern(tab, "SelectionItem").Select()
+                        return tab.CurrentName
+            except Exception:
+                continue
+        return self._step_tabs(site, wins)
+
+    def _step_tabs(self, site, wins):
+        """Some browsers (Dia) tell Windows about the showing tab only, so go through tabs 1 to 9 and read the title."""
+        browsers = {os.path.basename(default_browser()).lower(), "dia.exe", "chrome.exe", "msedge.exe", "brave.exe", "firefox.exe"}
+        for h, _ in wins:
+            if self.exe(h).lower() not in browsers or not self._bring(h):
+                continue
+            for n in range(1, 10):
+                self.check()
+                if u32.GetForegroundWindow() != h:      # never press keys into another window
+                    break
+                self.press(f"ctrl+{n}")
+                time.sleep(0.12)
+                if shows(self.title(h), site):
+                    return self.title(h)
+        return None
+
     @staticmethod
     def front_title():
         b = ctypes.create_unicode_buffer(300)
@@ -562,7 +622,9 @@ class Control:
         return b.value
 
     def open(self, name):
-        """Open a Start menu app or an http(s) address. Nothing else can be run."""
+        """Open a Start menu app or an http(s) address. Nothing else can be run. What is open already is only brought up."""
+        if got := self.reuse(name):
+            return f"{got!r}, which was already open"
         if re.match(r"https?://\S+$", name, re.I):
             os.startfile(name)
             return name

@@ -413,7 +413,8 @@ class App(QObject):
         try:
             if name in self.control.front_title().lower():
                 return                           # already looking at it
-            self.control.open(quick.target(name) or "browser")
+            # on the hands thread, which may search the browser's tabs
+            self.server.pool.submit(self.control.open, quick.target(name) or "browser").result(30)
         except Exception as e:
             print("quick open:", type(e).__name__, flush=True)
 
@@ -552,6 +553,7 @@ class App(QObject):
             for name, label in EFFORTS:
                 toggle(sub, label, self.s["effort"] == name, lambda _=0, n=name: self._choose("effort", n))
         m.addSeparator()
+        m.addAction("People: names on each app…", self._people)
         m.addAction("Forget this conversation", self._forget)
         m.addAction("Quit", self.quit)
 
@@ -567,6 +569,18 @@ class App(QObject):
         self.pill.set("done", f"{model_name(self.s['model'])}, {effort_name(self.s['effort']).lower()} effort")
         self.rest.start(2500)
         threading.Thread(target=self._warm_brain, daemon=True).start()
+
+    def _people(self):
+        from .people_ui import People
+        self.people = People(self._people_saved)       # kept, so it is not closed at once
+        self.people.show()
+        self.people.raise_()
+        self.people.activateWindow()
+
+    def _people_saved(self):
+        self.brain.fresh = True                        # the next task carries the new names
+        self.pill.set("done", "Saved. I will use these names.")
+        self.rest.start(2500)
 
     def _forget(self):
         self.stop_flag.set()
