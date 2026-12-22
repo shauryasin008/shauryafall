@@ -6,13 +6,13 @@ import threading
 import time
 from pathlib import Path
 
-from shauryafall import private, server
+from shauryafall import brain, private, server
 from shauryafall.brain import HEARD, Brain
 from shauryafall.control import Control
 from tests.live import FakeUI, fence
 
 tmp = Path(tempfile.mkdtemp())
-private.HOME = tmp
+private.HOME = brain.HOME = tmp
 private.CHATS = server.CHATS = __import__("re").compile("practice chat", 2)
 (tmp / "people.txt").write_text("names: Asha\nAsha is the user's girlfriend; the chat is in the window called Practice chat.", "utf-8")
 notes = []

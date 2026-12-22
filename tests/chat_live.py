@@ -6,7 +6,7 @@ import threading
 import time
 from pathlib import Path
 
-from shauryafall import away
+from shauryafall import away, brain
 from shauryafall.brain import HEARD, Brain
 from shauryafall.control import Control
 from shauryafall.server import Server
@@ -18,6 +18,7 @@ class UI(FakeUI):
     def tell(self, text): print("  SAID ALOUD:", text, flush=True)
 
 
+brain.HOME = Path(tempfile.mkdtemp())
 out = Path(tempfile.mkdtemp()) / "chat.txt"
 out.write_text("", "utf-8")
 fx = subprocess.Popen([sys.executable, "tests/practice_chat.py", str(out)])
