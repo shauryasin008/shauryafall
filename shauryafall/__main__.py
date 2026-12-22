@@ -25,7 +25,21 @@ from .ui import Arrow, Pill, paint_logo
 from .voice import Voice
 
 u32 = ctypes.windll.user32
-STOP = re.compile(r"(please )?(stop|cancel|ruko|ruk jao|bas|रुको|रुक जाओ|बस|बंद करो)( it| now| please| karo| करो)?")
+# "रुक जा, stop stop भाई" is a stop; "stop the video" is a request.
+_STOP = r"stop|cancel|ruko|ruk ja(?:o|iye)?|ruk|स्टॉप|स्टाप|रुको|रुक जाओ|रुक जा(?:इए)?|रुक"
+_SLOW = r"bas|बस|band karo|बंद करो|chup|चुप(?: हो जा(?:ओ)?)?"          # these also begin ordinary sentences
+_FILL = r"अरे|ओए|भाई|यार|प्लीज़?|अब|ना|hey|bro|please|it|now|karo|करो|kar|कर|दो|do"
+
+
+def _stops(words):
+    return re.compile(rf"(?:(?:{_FILL}) )*(?:{words})(?: (?:{words}|{_FILL}))*", re.I)
+
+
+STOP, STOP_NOW = _stops(f"{_STOP}|{_SLOW}"), _stops(_STOP)      # STOP_NOW is safe on half a sentence
+
+
+def is_stop(text, pattern=STOP):
+    return bool(pattern.fullmatch(" ".join(re.sub(r"[.,!?।\"'…-]+", " ", text.lower()).split())))
 # What Whisper tends to write down for noise and music.
 NOISE = {"you", "thank you", "thanks", "thanks for watching", "thank you for watching", "bye", "music", "okay", "hmm", "um"}
 CONSENT = ("While it works on a request, Shaurya Fall sends pictures of your main screen, the names of the "
@@ -391,6 +405,10 @@ class App(QObject):
 
     def _part(self, text, more=True):
         """Half a sentence: open what it already names, and give Claude each part that is settled."""
+        if self.voice.hearing and is_stop(text, STOP_NOW):       # do not wait for the pause
+            if self.brain.busy:
+                self.halt()
+            return
         if not self.voice.hearing or self.s["mode"] == "show" or (self.tts and self.tts.state() == self.tts.State.Speaking):
             return
         names = quick.to_open(text)
@@ -427,11 +445,12 @@ class App(QObject):
         plain = text.lower().strip(" .,!?।\"'")
         if not self.voice.hearing or len(plain) < 2 or plain in NOISE:
             return
-        if self.tts and self.tts.state() == self.tts.State.Speaking:
-            return
-        if STOP.fullmatch(plain):
-            if self.brain.busy or self.server.chat:
+        if is_stop(text):                  # works even while it is talking
+            self.cutter.final(text)
+            if self.brain.busy or self.server.chat or (self.tts and self.tts.state() == self.tts.State.Speaking):
                 self.halt()
+            return
+        if self.tts and self.tts.state() == self.tts.State.Speaking:
             return
         self._part(text, more=False)
         if rest := self.cutter.final(text):
@@ -446,7 +465,7 @@ class App(QObject):
             self.s_done.emit(task, reply, bad, left)
 
     def run(self, text, heard=False):
-        if STOP.fullmatch(text.lower().strip(" .!।")):
+        if is_stop(text):
             return self.halt()
         self.box.close_()
         if not heard and not is_private(text):                 # overheard speech shows up once Claude says it was for it
