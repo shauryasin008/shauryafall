@@ -34,7 +34,7 @@ If another app owns Ctrl+Space, it uses Ctrl+Shift+Space. The pill tells you whi
 - Your voice is turned into text on this PC. The recording is not sent.
 - With the mic on, everything it hears is turned into text here and the text goes to the AI, which ignores what is not meant for it. That uses a little of your plan, and it can misjudge. Turn the mic off near videos, calls and other people.
 - It asks before clicks and keys that look like sending, deleting, buying, installing or approving, and before anything in a terminal, code editor or the Claude app. This check goes by names and words, so it can miss an unlabelled button. Watch it work.
-- Right-click the pill and tick **Ask only for private or risky things** to be asked less. Then it sends, posts and subscribes without asking, and asks only for payments, deleting, installing, giving access, private details, terminals and code editors. With the mic always on, something it mishears could be sent, so check the chat it is in.
+- Right-click the pill and tick **Ask only for private or risky things** to be asked less. Then it sends, posts, installs, deletes to the Recycle Bin and closes programs without asking. It asks only for private details, payments, deleting for good, running commands, registry changes and giving Claude permissions. With the mic always on, something it mishears could be sent, so check the chat it is in.
 - It never types in password boxes, and blacks them out of the pictures, when Windows reports them as password boxes.
 - Your NVIDIA key is encrypted by Windows for your user account and is only sent to NVIDIA.
 - The AI gets only the screen tools in `server.py`: no files, no shell. They listen on this PC only, behind a random token.
@@ -63,3 +63,24 @@ If another app owns Ctrl+Space, it uses Ctrl+Shift+Space. The pill tells you whi
 Tests: `python -m pytest`. Real test with Claude on a small window: `python -m tests.live`.
 
 The idea comes from [Freefall](https://github.com/walidboulanouar/freefall). The code here is written from scratch.
+
+## Live listening
+
+With "Always listen" on, apps and sites open as soon as they are named ("Instagram खोल के ..."), and Claude gets each part of
+the request at every short pause. If people keep talking, the speech is cut every 8 seconds, so a request is not held back.
+Questions are answered in Notepad. The answers are kept in `~/.shauryafall/answers`.
+
+An NVIDIA graphics card makes this much faster and more accurate. Install its speech libraries once (2 GB):
+`uv pip install --target ~/.shauryafall/cuda nvidia-cublas-cu12 nvidia-cudnn-cu12`
+Without them the app uses the processor and a smaller speech model, and only acts at the pauses.
+
+"Learn my voice" in the menu makes the open microphone follow one person. Talk for 15 seconds somewhere quiet. The voiceprint is
+encrypted and stays in `~/.shauryafall/voice.print`; "Forget my voice" deletes it. It is a filter, not a lock: a recording of you, or a
+very similar voice, can get through.
+
+## Answering a chat while you are busy
+
+Say "I'm busy, talk to Asha for me". It answers the open chat as your AI assistant: each message starts with "🤖 AI:", and it
+never pretends to be you. It touches only that chat window, tells you out loud when something matters, and stops on "stop",
+double Esc, or after an hour. Put notes on who is who in `~/.shauryafall/people.txt`: the app encrypts them and removes that file. The text
+is part of what Claude is told. Anything about your partner is written only in the chat with them, and the log never holds what you say.

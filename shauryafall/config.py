@@ -11,11 +11,12 @@ DEFAULTS = {
     "engine": None,            # "claude" or "nvidia"; None = ask on the first start
     "mode": "do",              # "do" acts, "show" only points
     "front_window_only": False,  # black out everything but the window in front
-    "ask_less": False,         # True: ask only for money, deleting, installing, access and private details
+    "ask_less": False,         # True: ask only for private details, money and what cannot be undone
     "speak": False,          # replies are text; the menu can turn a voice on
     "model": DEFAULT,
     "effort": "low",           # how hard Claude thinks; low saves the most tokens
     "show_chat": True,         # False: the chat window never appears, not even on a click
+    "only_me": False,          # the open microphone listens to the voice it learned and nobody else
     "whisper": "small",
     "language": None,          # None = detect; or "en", "hi" ...
 }

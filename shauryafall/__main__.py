@@ -11,12 +11,14 @@ from PySide6.QtCore import QAbstractNativeEventFilter, QLockFile, QObject, Qt, Q
 from PySide6.QtGui import QIcon, QPainter, QPixmap
 from PySide6.QtWidgets import QApplication, QMenu, QMessageBox, QSystemTrayIcon
 
+from . import away, quick
 from .brain import HEARD, Brain
 from .chat import Chat
 from .config import HOME, Settings
 from .control import Control
 from .models import EFFORTS, MODELS, effort_name, model_name
 from .nvidia import NvidiaBrain
+from .private import is_private
 from .server import Server
 from .setup import Setup, choose
 from .ui import Arrow, Pill, paint_logo
@@ -63,6 +65,10 @@ class App(QObject):
     s_heard = Signal(str)
     s_done = Signal(str, str, bool, int)
     s_over = Signal(str)
+    s_part = Signal(str)
+    s_learned = Signal(str)
+    s_chat = Signal(str)
+    s_tell = Signal(str)
 
     def __init__(self, qt, settings=None, engine="claude"):
         super().__init__()
@@ -76,7 +82,7 @@ class App(QObject):
         self.brain = (NvidiaBrain if engine == "nvidia" else Brain)(self.server, self.s, self._says, self._finished)
         self.voice = Voice(self.s, self.s_level.emit)
         self.sender = ThreadPoolExecutor(1)
-        self.asking, self.talking, self.escs, self.tts, self.t0 = None, False, [], None, 0.0
+        self.asking, self.talking, self.chat_looking, self.escs, self.tts, self.t0 = None, False, False, [], None, 0.0
 
         self.s_state.connect(self._state)
         self.s_fly.connect(self._fly)
@@ -90,6 +96,13 @@ class App(QObject):
         self.pill.answered.connect(self._answer)
         self.pill.mic.connect(self._toggle_mic)
         self.s_over.connect(self._over)
+        self.s_part.connect(self._part)
+        self.s_learned.connect(self._learned)
+        self.learning = 0
+        self.s_chat.connect(self._chat)
+        self.s_tell.connect(self._tell)
+        self.chat_timer = self._timer(self._chat_tick)
+        self.opened, self.opened_at, self.cutter = [], {}, quick.Cutter()
         self.box.sent.connect(self.run)
         self.rest = self._timer(lambda: self.pill.set("idle"), once=True)
         self.ask_timer = self._timer(lambda: self._answer(False), once=True)
@@ -168,10 +181,18 @@ class App(QObject):
         self.s_ask.emit(f, what, f"Needs your OK: {why}" + (f" in {title}" if title else ""))
         return f
 
+    def chat(self, name):
+        self.s_chat.emit(name)
+
+    def tell(self, text):
+        self.s_tell.emit(text)
+
     # ---- window thread ---------------------------------------------------
     def _state(self, name, text):
         if name == "ready":
             return self._welcome()
+        if self.voice.hearing and name in ("thinking", "working"):
+            return                    # with the mic on the pill only shows that it hears you; the work stays out of sight
         if not self.asking and not self.talking:
             self.rest.stop()
             self.pill.set(name, text)
@@ -195,10 +216,10 @@ class App(QObject):
         self.ask_timer.stop()
         if f:
             f.set_result(yes)
-            self.pill.set("working", "OK" if yes else "Cancelled")
+            self.pill.set("idle") if self.voice.hearing else self.pill.set("working", "OK" if yes else "Cancelled")
 
     def _down(self):
-        if self.talking or not self.s["consent"]:
+        if self.talking or self.learning or not self.s["consent"]:
             return
         self._answer(False)
         if self.tts:
@@ -244,18 +265,112 @@ class App(QObject):
         else:
             self._state("error", "I didn't catch that. Try again.")
 
+    # ---- answering a chat while the user is busy
+    def _chat(self, name):
+        if name:
+            self.server.seen = None              # look at once: a message may be waiting
+            self.chat_timer.start(away.EVERY)
+            self.pill.set("done", f"Your AI assistant is answering {name}. Esc twice stops it.")
+        else:
+            self._chat_end()
+            self.pill.set("done", "I stopped answering the chat.")
+        self.rest.start(5000)
+
+    def _chat_end(self):
+        self.chat_timer.stop()
+        self.server.chat = None
+
+    def _chat_tick(self):
+        c = self.server.chat
+        if not c:
+            return self.chat_timer.stop()
+        if time.time() - c.since > away.LONGEST:
+            self._chat_end()
+            return self._tell("Ek ghanta ho gaya. Maine chat ka reply karna band kar diya.")
+        if self.brain.busy or self.talking or self.asking or self.chat_looking:
+            return
+        self.chat_looking = True
+
+        def work():
+            try:
+                if self.server.pool.submit(self.server.news).result(20) and self.server.chat is c and not self.brain.busy:
+                    self.sender.submit(self._send, away.TASK.format(name=c.name)).result(30)
+            except Exception as e:
+                print("chat:", type(e).__name__, flush=True)
+            finally:
+                self.chat_looking = False
+        threading.Thread(target=work, daemon=True).start()
+
+    def _tell(self, text):
+        self._say(text)
+        self.pill.set("done", text)
+        self.rest.start(max(5000, min(20000, len(text) * 90)))
+
+    def _say(self, text):
+        if not self.tts:
+            from PySide6.QtTextToSpeech import QTextToSpeech
+            self.tts = QTextToSpeech(self)
+        self.tts.say(text)
+
+    # ---- knowing the user's voice
+    def _learn(self):
+        if self.learning or self.talking:
+            return
+        self.voice.paused = True
+        try:
+            self.voice.start()
+        except Exception as e:
+            self.voice.paused = False
+            return self._state("error", f"Microphone: {e}")
+        self.rest.stop()
+        self.learning = 15
+        self._learn_tick()
+
+    def _learn_tick(self):
+        if self.learning:
+            self.pill.set("working", f"Keep talking, about anything: {self.learning}")
+            self.learning -= 1
+            return QTimer.singleShot(1000, self._learn_tick)
+        audio = self.voice.stop()
+        self.voice.paused = False
+        self.pill.set("thinking", "Learning your voice")
+
+        def work():
+            try:
+                self.voice.who.learn(audio)
+                self.s_learned.emit("")
+            except ValueError as e:
+                self.s_learned.emit(str(e))
+            except Exception as e:
+                self.s_learned.emit(f"Could not learn your voice: {e}")
+        threading.Thread(target=work, daemon=True).start()
+
+    def _learned(self, problem):
+        if not problem:
+            self.s.put("only_me", True)
+        self.pill.set("error" if problem else "done", problem or "Got it. I listen only to you now.")
+        self.rest.start(5000)
+
+    def _forget_voice(self):
+        self.voice.who.forget()
+        self.s.put("only_me", False)
+
     # ---- always listening
     def _toggle_mic(self):
         if self.voice.hearing:
             self.voice.unlisten()
             self.pill.on = False
+            self.arrow.stay = False
+            self.arrow.rest(0)
             note = "Mic off"
         else:
             try:
-                self.voice.listen(self.s_over.emit, lambda m: self.s_state.emit("error", m))
+                self.voice.listen(self.s_over.emit, lambda m: self.s_state.emit("error", m), self.s_part.emit)
             except Exception as e:
                 return self._state("error", f"Microphone: {e}")
             self.pill.on = True
+            self.arrow.stay = True
+            self.arrow.begin(self.pill.geometry().center())
             note = "Listening. Just talk."
             if not self.s.get("mic_note"):
                 self.s.put("mic_note", True)
@@ -270,6 +385,38 @@ class App(QObject):
             self.pill.set("done", note)
             self.rest.start(max(1600, len(note) * 80))
 
+    def _part(self, text, more=True):
+        """Half a sentence: open what it already names, and give Claude each part that is settled."""
+        if not self.voice.hearing or self.s["mode"] == "show" or (self.tts and self.tts.state() == self.tts.State.Speaking):
+            return
+        names = quick.to_open(text)
+        for n in names:
+            if n == "browser" and len(names) > 1:
+                continue                         # the site brings the browser with it
+            if n in self.opened or time.time() - self.opened_at.get(n, 0) < 20:
+                continue
+            self.opened.append(n)
+            self.opened_at[n] = time.time()
+            print(f"{time.strftime('%X')} QUICK {n}", flush=True)
+            threading.Thread(target=self._open_now, args=(n,), daemon=True).start()     # not behind Claude's own steps
+        if more and (got := self.cutter.part(text)):
+            self._hand_over(got)
+
+    def _hand_over(self, text):
+        if self.opened:
+            text += f" (already opened: {', '.join(self.opened)})"
+            self.opened = []
+        print(f"{time.strftime('%X')} PART, {len(text.split())} words", flush=True)
+        self.run(text, heard=True)
+
+    def _open_now(self, name):
+        try:
+            if name in self.control.front_title().lower():
+                return                           # already looking at it
+            self.control.open(quick.target(name) or "browser")
+        except Exception as e:
+            print("quick open:", type(e).__name__, flush=True)
+
     def _over(self, text):
         """Something the open microphone picked up."""
         plain = text.lower().strip(" .,!?।\"'")
@@ -278,10 +425,12 @@ class App(QObject):
         if self.tts and self.tts.state() == self.tts.State.Speaking:
             return
         if STOP.fullmatch(plain):
-            if self.brain.busy:
+            if self.brain.busy or self.server.chat:
                 self.halt()
             return
-        self.run(text, heard=True)
+        self._part(text, more=False)
+        if rest := self.cutter.final(text):
+            self._hand_over(rest)
 
     def _says(self, text):
         if text.strip(" .!").upper() not in ("IGNORE", "DONE"):
@@ -295,7 +444,7 @@ class App(QObject):
         if STOP.fullmatch(text.lower().strip(" .!।")):
             return self.halt()
         self.box.close_()
-        if not heard:                 # overheard speech shows up once Claude says it was for it
+        if not heard and not is_private(text):                 # overheard speech shows up once Claude says it was for it
             self.box.add(text, "you")
         if self.brain.busy:
             self._state("working", f"Next: {text}")
@@ -314,6 +463,7 @@ class App(QObject):
 
     def halt(self):
         self.stop_flag.set()
+        self._chat_end()
         self._answer(False)
         if self.tts:
             self.tts.stop()
@@ -323,6 +473,15 @@ class App(QObject):
         self.rest.start(1800)
 
     def _done(self, task, text, bad, left):
+        if task.startswith(away.WATCH):          # nothing of a private chat goes to the log or the chat panel
+            if bad:
+                self._chat_end()
+                self._tell("Chat ka reply karte waqt problem aayi, isliye maine band kar diya.")
+            elif not self.voice.hearing and not self.talking and self.pill.state in ("thinking", "working"):
+                self.pill.set("idle")
+            return
+        print(f"{time.strftime('%X')} TASK {'failed' if bad else 'done'}", flush=True)      # what was said never goes to the log
+        hush = is_private(task, text)
         heard = task.startswith(HEARD)
         if heard and text.strip(" .").upper() == "IGNORE":
             if not left and not self.talking:
@@ -332,14 +491,12 @@ class App(QObject):
         text = without_done(text)
         quiet = not bad and not text
         text = "Done." if quiet else text
-        if heard:
+        if heard and not hush:
             self.box.add(task[len(HEARD):], "you")
-        self.box.add(text, "bad" if bad else "it")
+        if not hush:
+            self.box.add(text, "bad" if bad else "it")
         if self.s["speak"] and not bad and not quiet:
-            if not self.tts:
-                from PySide6.QtTextToSpeech import QTextToSpeech
-                self.tts = QTextToSpeech(self)
-            self.tts.say(text)
+            self._say(text)
         if self.talking:
             return
         if left:                      # keep the chat out of the way of the next task
@@ -364,6 +521,14 @@ class App(QObject):
             a.setChecked(on)
             a.triggered.connect(fn)
         toggle(m, "Always listen", self.voice.hearing, lambda _=0: self._toggle_mic())
+        if self.voice.who.known():
+            toggle(m, "Listen only to my voice", self.s["only_me"], lambda on: self.s.put("only_me", on))
+            m.addAction("Learn my voice again (15 seconds)", self._learn)
+            m.addAction("Forget my voice", self._forget_voice)
+        else:
+            m.addAction("Learn my voice (15 seconds)", self._learn)
+        if self.server.chat:
+            m.addAction(f"Stop answering {self.server.chat.name}", lambda: self._chat(""))
         toggle(m, "Only show me, never click", self.s["mode"] == "show",
                lambda on: self.s.put("mode", "show" if on else "do"))
         toggle(m, "Share only the window in front", self.s["front_window_only"],
@@ -405,6 +570,7 @@ class App(QObject):
 
     def _forget(self):
         self.stop_flag.set()
+        self._chat_end()
         self._answer(False)
         self.brain.reset()
         self.box.clear()
@@ -429,10 +595,13 @@ def selftest():
     print("controls ready, windows:", len(c.windows()), "| controls read:", len(srv.pool.submit(c.look).result(20)[1]))
     v = Voice(s, lambda _: None)
     v.text(np.random.default_rng(0).normal(0, 0.05, 32000).astype("float32"))
+    import kaldi_native_fbank  # noqa: F401  (packaged with the app, used to know the user's voice)
     if "--offline" in sys.argv:             # a build machine has no microphone and no key
         import win32crypt  # noqa: F401
         print("SELFTEST PASS (offline)", flush=True)
         return 0
+    v.who.load()
+    print("voice matching ready:", v.who.vector(np.random.default_rng(0).normal(0, 0.05, 32000).astype("float32")).shape)
     v.start()
     time.sleep(0.4)
     print("speech model ready, mic samples:", len(v.stop()))

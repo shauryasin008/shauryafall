@@ -27,7 +27,15 @@ def spin(sec=0.3):
 spin(0.6)
 app.pill.mic.emit()
 spin(1.0)
+opened = []
+app._open_now = opened.append                    # do not really open anything
 assert app.voice.hearing and app.pill.on and max(app.pill.levels) >= 0
+assert app.arrow.stay and app.arrow.isVisible()
+scr = app.arrow.screen().geometry()
+assert scr.contains(app.arrow.pos_.toPoint()), (app.arrow.pos_, scr)   # on screen, even with the pill at the top
+app.arrow.rest(0)
+spin(0.2)
+assert app.arrow.isVisible()                     # with the mic on it stays on screen
 app.voice.unlisten()              # keep real room sound out of the rest of this check
 app.voice.hearing = True
 n = app.box.count
@@ -36,17 +44,33 @@ app._over("Stop.")
 app._over("Open YouTube")
 app.run("Then open Notepad")
 spin()
-assert sent == [m.HEARD + "Open YouTube", "Then open Notepad"], sent
+assert sent == [m.HEARD + "Open YouTube (already opened: youtube)", "Then open Notepad"], sent
+assert opened == ["youtube"], opened
 assert app.box.count == n + 1                      # overheard text is not shown yet
 app._finished(sent[0], "DONE", False, 1)
 spin()
-assert app.box.count == n + 3 and app.pill.text == "Next task" and not app.box.isVisible()
+assert app.box.count == n + 3 and app.pill.text != "Next task" and not app.box.isVisible()
 app._finished(sent[1], "DONE", False, 0)
 spin()
 assert app.pill.state == "idle" and not app.box.isVisible()        # quiet, and ready again
 app._finished("sum", "It is 564.", False, 0)
 spin()
 assert app.pill.text == "It is 564." and not app.box.isVisible()
+said = []
+app._say = said.append
+from shauryafall import away  # noqa: E402
+k = app.box.count
+app.server.chat = away.Chat("Asha", "x.exe")
+app.chat("Asha")
+spin()
+assert app.chat_timer.isActive() and "Asha" in app.pill.text
+app._finished(away.TASK.format(name="Asha"), "DONE", False, 0)
+app.tell("Kal 5 baje library.")
+spin()
+assert said == ["Kal 5 baje library."] and app.box.count == k      # spoken, and not kept in the chat panel
+app._over("Stop.")
+spin()
+assert app.server.chat is None and not app.chat_timer.isActive()   # one word ends it
 app._finished("x", "I could not find it.", True, 0)
 spin()
 assert app.pill.state == "error" and not app.box.isVisible()
@@ -74,6 +98,8 @@ assert app.stop_flag.is_set() and app.pill.text == "Stopped"
 app.brain.busy = False
 app.pill.mic.emit()
 assert not app.voice.hearing and not app.pill.on
+spin(0.2)
+assert not app.arrow.isVisible()
 app.quit()
 print("PASS", flush=True)
 os._exit(0)

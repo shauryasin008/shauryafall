@@ -1,0 +1,105 @@
+"""Open apps and sites the moment they are named, before the sentence is over. It only ever opens things."""
+import re
+
+SITES = {
+    "instagram": ("insta(?:gram)?|इंस्टा(?:ग्राम)?", "https://www.instagram.com"),
+    "youtube": ("you ?tube|यूट्यूब|यूटयूब", "https://www.youtube.com"),
+    "whatsapp": ("whats ?app|व्हाट्सएप|वॉट्सऐप|व्हाट्सऐप", "https://web.whatsapp.com"),
+    "snapchat": ("snap ?chat|स्नैपचैट", "https://web.snapchat.com"),
+    "gmail": ("gmail|जीमेल", "https://mail.google.com"),
+    "chatgpt": ("chat ?gpt", "https://chatgpt.com"),
+    "google": ("google|गूगल", "https://www.google.com"),
+    "browser": ("(?:default )?browser|ब्राउज़र|ब्राउजर", None),
+    "chrome": ("(?:google )?chrome|क्रोम", "Google Chrome"),
+    "spotify": ("spotify|स्पॉटिफाई", "Spotify"),
+    "calculator": ("calculator|कैलकुलेटर", "Calculator"),
+    "notepad": ("notepad|नोटपैड", "Notepad"),
+}
+# A name counts once the sentence also says to do something, wherever that stands: "मेरा browser है ना, उसको खोल के".
+DO = re.compile(r"खोल|ओपन|चला|जाके|जाकर|जाओ|पे जा|पर जा|message (?:कर|भेज)|मैसेज (?:कर|भेज)|search कर|play कर|"
+                r"\b(?:open|launch|go to|khol\w*|search for|play|message|text|send)\b(?! आ)", re.I)
+# From here on the words may be the content of a message, not orders.
+SAY = re.compile(r"\b(?:message|text|type|write|send|tell|reply)\b|मैसेज|लिख|बोल|भेज|कह", re.I)
+ASKS = re.compile(r"\b(?:how|why|kaise|kyu\w*)\b|कैसे|क्यों", re.I)
+NO_BEFORE = re.compile(r"\b(?:don'?t|do not|never|not|instead of)\s+(?:\w+\s+){0,2}$", re.I)
+NO_AFTER = re.compile(r"\s*(?:को |तो |ko )?(?:नहीं|मत|nahi|mat\b)", re.I)
+
+
+def to_open(text):
+    """Names to open, in the order they were said."""
+    if ASKS.search(text) or not DO.search(text):
+        return []
+    say = SAY.search(text)
+    hits = {}
+    for name, (word, _) in SITES.items():
+        for m in re.finditer(rf"(?<!\w)(?:{word})(?!\w)(?!\s+chrome)", text, re.I):
+            if NO_AFTER.match(text, m.end()) or NO_BEFORE.search(text[:m.start()]):
+                continue
+            if say and m.start() > say.start() and not re.search(r"\b(?:on|in)\s+(?:my )?$", text[:m.start()], re.I):
+                continue
+            hits.setdefault(name, m.start())
+    return sorted(hits, key=hits.get)
+
+
+# ---- cutting a sentence into finished parts while it is still being said
+END = re.compile(r"^(?:खोलो|खोल|खोलके|खोलकर|करो|कर|करके|करकर|दो|दे|दबाओ|चलाओ|जाओ|जाके|जाकर|kholo|karo|do)$", re.I)
+JOIN = re.compile(r"^(?:और|फिर|then|and|aur|phir)$", re.I)
+GO = re.compile(r"खोल|ओपन|चला|दबा|जाके|जाकर|जाओ|message|मैसेज|\b(?:open|launch|go|click|scroll|play|switch|minimi[sz]e|khol\w*)\b", re.I)
+# These can lose something or need the whole sentence, so they wait for the pause.
+WAIT = re.compile(r"बंद|हटा|मिटा|मत|नहीं|\b(?:close|delete|remove|clear|quit|send|don'?t|not|except|band|mat|nahi)\b|भेज", re.I)
+MESSAGE = re.compile(r"^(?:message|मैसेज)$", re.I)
+
+
+def plain(w):
+    return w.lower().strip(" .,!?।\"'…")
+
+
+class Cutter:
+    """Feed it every version of the unfinished sentence; it hands out each part once, as soon as that part is settled."""
+    def __init__(self):
+        self.prev, self.sent, self.last = [], 0, ""
+
+    def part(self, text):
+        words = text.split()
+        same = 0
+        for a, b in zip(self.prev, words):
+            if plain(a) != plain(b):
+                break
+            same += 1
+        self.prev = words
+        limit = same
+        for i in range(self.sent, same):       # never cut inside something to be typed or said
+            if SAY.search(words[i]):
+                k = i + 1
+                while MESSAGE.match(plain(words[i])) and k < same and re.match(r"कर|दो$|दे$|kar|do$|de$", plain(words[k])):
+                    k += 1
+                limit = k if k > i + 1 else i
+                break
+        if self.sent and SAY.search(" ".join(words[:self.sent])):
+            return ""
+        cut = 0
+        for i in range(self.sent + 1, limit + 1):
+            done = END.match(plain(words[i - 1])) and not (i < len(words) and re.match(r"के$|कर$|दो$|दे$|do$", plain(words[i])))
+            if words[i - 1] in ("के", "ke") and i > 1 and re.match(r"खोल|कर|जा|khol|kar|ja", plain(words[i - 2])):
+                done = True
+            if done or (i < same and JOIN.match(plain(words[i]))):
+                cut = i
+        got = " ".join(words[self.sent:cut])
+        if not got or not GO.search(got) or WAIT.search(got) or ASKS.search(text):
+            return ""
+        self.sent, self.last = cut, plain(words[cut - 1])
+        return got
+
+    def final(self, text):
+        """What is left of the finished sentence."""
+        words, k = text.split(), self.sent
+        if k:                                  # the final version may have a word more or less
+            near = sorted((i for i, w in enumerate(words) if plain(w) == self.last and abs(i + 1 - k) <= 3),
+                          key=lambda i: abs(i + 1 - k))
+            k = near[0] + 1 if near else min(k, len(words))
+        self.prev, self.sent, self.last = [], 0, ""
+        return " ".join(words[k:])
+
+
+def target(name):
+    return SITES[name][1]

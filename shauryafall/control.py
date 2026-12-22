@@ -71,6 +71,16 @@ TYPES = {50000: "button", 50002: "checkbox", 50003: "dropdown", 50004: "textbox"
          50020: "text"}
 
 
+def default_browser():
+    import winreg
+    key = r"Software\Microsoft\Windows\Shell\Associations\UrlAssociations\https\UserChoice"
+    with winreg.OpenKey(winreg.HKEY_CURRENT_USER, key) as k:
+        prog = winreg.QueryValueEx(k, "ProgId")[0]
+    with winreg.OpenKey(winreg.HKEY_CLASSES_ROOT, prog + r"\shell\open\command") as k:
+        cmd = os.path.expandvars(winreg.QueryValueEx(k, "")[0])
+    return re.match(r'"([^"]+)"|(\S+)', cmd).group(0).strip('"')
+
+
 class ControlError(Exception):
     """A plain message for the model."""
 
@@ -545,6 +555,12 @@ class Control:
                 raise ControlError(f"Windows would not bring {t!r} to the front.")
         raise ControlError(f"No open window matches {name!r}.")
 
+    @staticmethod
+    def front_title():
+        b = ctypes.create_unicode_buffer(300)
+        u32.GetWindowTextW(u32.GetForegroundWindow(), b, 300)
+        return b.value
+
     def open(self, name):
         """Open a Start menu app or an http(s) address. Nothing else can be run."""
         if re.match(r"https?://\S+$", name, re.I):
@@ -553,6 +569,9 @@ class Control:
         if re.fullmatch(r"[\w-]+(\.[\w-]+)+(/\S*)?", name) and not name.lower().endswith((".exe", ".bat", ".cmd", ".lnk", ".msi", ".ps1", ".vbs")):
             os.startfile("https://" + name)
             return "https://" + name
+        if name == "browser":
+            subprocess.Popen([default_browser()])
+            return "the default browser"
         if self.apps is None:
             out = subprocess.run(
                 ["powershell", "-NoProfile", "-Command",

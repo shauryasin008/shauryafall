@@ -48,3 +48,10 @@ def test_two_sentences(speech):
 
 def test_noise_is_not_speech():
     assert split(np.random.default_rng(1).normal(0, 0.03, 80000).astype("float32")) == []
+
+
+def test_nonstop_talk_is_still_cut(speech):
+    """Two or three people talking without a pause must not hold a request back."""
+    from shauryafall.voice import Voice as V
+    got = split(np.concatenate([speech] * 14))
+    assert len(got) >= 2 and all(len(g) <= (V.LONGEST + 1) * 16000 for g in got)

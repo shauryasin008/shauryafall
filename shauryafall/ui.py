@@ -225,7 +225,8 @@ class Pill(QWidget):
 
 class Arrow(QWidget):
     """A second pointer that is not your mouse. Clicks pass through it."""
-    PAD = 110               # room for the glow and the trail
+    PAD = 70                # room for the glow and the trail
+    SIZE = 0.82             # a small pointer, about the size of the real one
 
     def __init__(self):
         super().__init__(None, FLOAT | Qt.WindowTransparentForInput)
@@ -234,7 +235,8 @@ class Arrow(QWidget):
         self.label, self.ring, self.pos_ = "", 0.0, None
         self.a = self.b = QPointF()
         self.t0, self.quiet = 0.0, 0.0
-        self.trail = deque(maxlen=14)
+        self.trail = deque(maxlen=12)
+        self.stay = False       # with the mic on it waits on screen instead of leaving
         self.timer = QTimer(self)
         self.timer.setInterval(12)
         self.timer.timeout.connect(self._tick)
@@ -243,10 +245,11 @@ class Arrow(QWidget):
         scr = QGuiApplication.primaryScreen()
         dpr, g = scr.devicePixelRatio(), scr.geometry()
         self.a = self.pos_ if self.isVisible() and self.pos_ else QPointF(home)
-        self.b = QPointF(g.x() + px / dpr, g.y() + py / dpr)
+        self.b = QPointF(min(max(g.x() + px / dpr, g.x() + 2), g.right() - 20),   # never off the screen
+                         min(max(g.y() + py / dpr, g.y() + 2), g.bottom() - 20))
         self.label, self.t0, self.ring = label[:48], time.time(), 0.0
         self.quiet = self.t0 + 90       # stays for the whole task; rest() sends it away
-        self.resize(self.PAD * 2 + 50 + QFontMetrics(font(13, True)).horizontalAdvance(self.label), self.PAD * 2 + 60)
+        self.resize(self.PAD * 2 + 40 + QFontMetrics(font(11, True)).horizontalAdvance(self.label), self.PAD * 2 + 44)
         self._tick()
         if not self.isVisible():
             self.show()
@@ -258,10 +261,13 @@ class Arrow(QWidget):
         """Step out of the pill when a task starts."""
         if not self.isVisible():
             dpr, g = QGuiApplication.primaryScreen().devicePixelRatio(), QGuiApplication.primaryScreen().geometry()
-            self.fly((home.x() + 70 - g.x()) * dpr, (home.y() - 80 - g.y()) * dpr, "", home)
+            y = home.y() - 80 if home.y() - g.y() > 140 else home.y() + 60   # below the pill when it is at the top
+            self.fly((home.x() + 70 - g.x()) * dpr, (y - g.y()) * dpr, "", home)
 
     def rest(self, after=1.2):
         self.quiet = time.time() + after
+        if self.isVisible() and not self.timer.isActive():
+            self.timer.start()          # a parked arrow must wake up to leave
 
     def ping(self):
         self.ring = time.time()
@@ -277,7 +283,11 @@ class Arrow(QWidget):
         self.update()
         if now > self.quiet:
             self.timer.stop()
-            self.hide()
+            if self.stay:               # park where it is, without a label, until the next step
+                self.label = ""
+                self.update()
+            else:
+                self.hide()
 
     def paintEvent(self, _):
         p, now = QPainter(self), time.time()
@@ -291,16 +301,16 @@ class Arrow(QWidget):
             if (b - a).manhattanLength() > 0.5 and a.manhattanLength() < self.PAD:
                 c = QColor(WARM)
                 c.setAlpha(int(150 * k * k))
-                p.setPen(QPen(c, 1 + 8 * k, Qt.SolidLine, Qt.FlatCap))
-                p.drawLine(a + QPointF(5, 6), b + QPointF(5, 6))
-        glow = QRadialGradient(QPointF(9, 10), 30)
+                p.setPen(QPen(c, 1 + 5 * k, Qt.SolidLine, Qt.FlatCap))
+                p.drawLine(a + QPointF(4, 4), b + QPointF(4, 4))
+        glow = QRadialGradient(QPointF(6, 7), 17)
         c = QColor(HOT)
-        c.setAlpha(int(85 + 30 * math.sin(now * 3.2)))
+        c.setAlpha(int(60 + 20 * math.sin(now * 3.2)) if self.timer.isActive() else 45)
         glow.setColorAt(0, c)
         glow.setColorAt(1, QColor(255, 90, 60, 0))
         p.setPen(Qt.NoPen)
         p.setBrush(glow)
-        p.drawEllipse(QPointF(9, 10), 30, 30)
+        p.drawEllipse(QPointF(6, 7), 17, 17)
         age = now - self.ring
         press = 1.0
         if self.ring and age < 0.55:        # a click: two rings and a small squeeze
@@ -311,22 +321,22 @@ class Arrow(QWidget):
                     k = (age - d) / 0.45
                     c = QColor(HOT if d else WARM)
                     c.setAlpha(max(0, int(235 * (1 - k))))
-                    p.setPen(QPen(c, 2.6))
-                    p.drawEllipse(QPointF(0, 0), 4 + k * 24, 4 + k * 24)
+                    p.setPen(QPen(c, 2))
+                    p.drawEllipse(QPointF(0, 0), 3 + k * 16, 3 + k * 16)
         p.save()
         p.scale(press, press)
-        shape = arrow_path(1.25)
-        for off, alpha in ((3.2, 26), (2.0, 40)):
+        shape = arrow_path(self.SIZE)
+        for off, alpha in ((2.2, 26), (1.3, 40)):
             p.save()
             p.translate(0, off)
-            p.setPen(QPen(QColor(0, 0, 0, alpha), 6, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+            p.setPen(QPen(QColor(0, 0, 0, alpha), 4.5, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
             p.setBrush(QColor(0, 0, 0, alpha))
             p.drawPath(shape)
             p.restore()
-        p.setPen(QPen(QColor("white"), 5.4, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+        p.setPen(QPen(QColor("white"), 3.6, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
         p.setBrush(QColor("white"))
         p.drawPath(shape)
-        g = QLinearGradient(0, 0, 18, 22)
+        g = QLinearGradient(0, 0, 13, 16)
         g.setColorAt(0, QColor("#FFC04D"))
         g.setColorAt(0.55, HOT)
         g.setColorAt(1, QColor("#F0325A"))
@@ -335,12 +345,12 @@ class Arrow(QWidget):
         p.drawPath(shape)
         p.restore()
         if self.label:
-            f = font(13, True)
-            r = QRectF(25, 27, QFontMetrics(f).horizontalAdvance(self.label) + 26, 29)
+            f = font(11, True)
+            r = QRectF(17, 19, QFontMetrics(f).horizontalAdvance(self.label) + 20, 23)
             path = QPainterPath()
-            path.addRoundedRect(r, 14, 14)
+            path.addRoundedRect(r, 11, 11)
             corner = QPainterPath()         # square off the corner next to the arrow
-            corner.addRoundedRect(QRectF(r.x(), r.y(), 16, 16), 4, 4)
+            corner.addRoundedRect(QRectF(r.x(), r.y(), 12, 12), 3, 3)
             p.setPen(Qt.NoPen)
             p.setBrush(INK)
             p.drawPath(path.united(corner))

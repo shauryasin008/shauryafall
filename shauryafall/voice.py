@@ -1,4 +1,5 @@
 """Hold-to-talk speech, turned into text on this PC by Whisper."""
+import os
 import queue
 import threading
 
@@ -6,12 +7,39 @@ import numpy as np
 import sounddevice as sd
 
 from .config import HOME
+from .who import Who
+
+
+# Shows the model how mixed speech is written: Hindi words in Devanagari, English words in English letters.
+# On noise the model may repeat this, so it must not hold anything that could be taken as a command to open something.
+MIXED = ("Hinglish: computer पर video अच्छा था, screen में tabs थे, search history और photo, किसी का message आया। "
+         "The window was minimized.")
+
+
+def quietest(a, start):
+    """The quietest 0.1 s after start, which is most likely between two words."""
+    n = (len(a) - start) // 1600
+    e = (a[start:start + n * 1600].reshape(n, 1600) ** 2).mean(1)
+    return start + int(e.argmin()) * 1600 + 800
+
+
+def cuda_ready():
+    """NVIDIA's speech libraries, if they were put in ~/.shauryafall/cuda. They are too big to ship."""
+    dirs = sorted({str(p.parent) for p in (HOME / "cuda").rglob("*.dll")})
+    if dirs:
+        os.environ["PATH"] = os.pathsep.join(dirs + [os.environ["PATH"]])
+        for d in dirs:
+            os.add_dll_directory(d)
+    return bool(dirs)
 
 
 class Voice:
+    PAUSE, LONGEST = 11200, 8      # samples of quiet (0.7 s) that end a piece; seconds
+
     def __init__(self, settings, on_level):
         self.s, self.on_level = settings, on_level
-        self.model, self.stream, self.chunks = None, None, []
+        self.model, self.stream, self.chunks, self.fast = None, None, [], False
+        self.who = Who()
         self.lock, self.one = threading.Lock(), threading.Lock()
         self.hearing, self.paused, self.ear = False, False, None
 
@@ -19,8 +47,18 @@ class Voice:
         with self.lock:
             if not self.model:
                 from faster_whisper import WhisperModel
-                self.model = WhisperModel(self.s["whisper"], device="cpu", compute_type="int8",
-                                          cpu_threads=8, download_root=str(HOME / "models"))
+                root = str(HOME / "models")
+                try:            # the graphics card runs the big, accurate model many times faster than speech
+                    if cuda_ready():
+                        m = WhisperModel("large-v3-turbo", device="cuda", compute_type="float16", download_root=root)
+                        list(m.transcribe(np.zeros(16000, "float32"), language="en")[0])
+                        self.model, self.fast = m, True
+                except Exception as e:
+                    print("speech: no graphics card,", e, flush=True)
+                if not self.model:
+                    self.model = WhisperModel(self.s["whisper"], device="cpu", compute_type="int8",
+                                              cpu_threads=8, download_root=root)
+                print("speech:", "graphics card" if self.fast else "processor", flush=True)
 
     def start(self):
         self.chunks = []
@@ -38,17 +76,20 @@ class Voice:
             self.stream = None
         return np.concatenate(self.chunks) if self.chunks else np.zeros(0, "float32")
 
-    def text(self, audio):
+    def text(self, audio, part=False):
         if len(audio) < 5000 or np.abs(audio).max() < 0.005:
             return ""
         self.load()
         with self.one:
             segs, _ = self.model.transcribe(audio, language=self.s["language"], beam_size=2, vad_filter=True,
-                                            condition_on_previous_text=False)
+                                            condition_on_previous_text=False, initial_prompt=MIXED,
+                                            temperature=0 if part else [0, 0.4],
+                                            # half a word can send the model into a loop
+                                            no_repeat_ngram_size=3 if part else 0, max_new_tokens=110 if part else None)
             return " ".join(s.text.strip() for s in segs).strip()
 
     # ---- always listening ------------------------------------------------
-    def listen(self, on_text, on_error):
+    def listen(self, on_text, on_error, on_part=None):
         blocks = queue.Queue()
 
         def cb(data, *_):
@@ -58,7 +99,7 @@ class Voice:
         self.ear.start()
         self.hearing = True
         said = queue.Queue()
-        threading.Thread(target=self._split, args=(blocks, said.put), daemon=True).start()
+        threading.Thread(target=self._split, args=(blocks, said.put, on_part and (lambda a: said.put((a, on_part)))), daemon=True).start()
         threading.Thread(target=self._write_down, args=(said, on_text, on_error), daemon=True).start()
 
     def unlisten(self):
@@ -71,17 +112,25 @@ class Voice:
     def _write_down(self, said, on_text, on_error):
         """One worker, so sentences keep the order they were said in."""
         while (audio := said.get()) is not None:
+            tell = on_text
+            if isinstance(audio, tuple):     # half a sentence: only worth it if nothing newer is waiting
+                audio, tell = audio
+                if not self.fast or not said.empty():
+                    continue
             try:
-                if t := self.text(audio):
-                    on_text(t)
+                if self.s.get("only_me"):
+                    audio = self.who.mine(audio)
+                if t := self.text(audio, tell is not on_text):
+                    tell(t)
             except Exception as e:
                 on_error(f"Could not hear that: {e}")
 
-    def _split(self, blocks, emit):
-        """Cut the microphone into sentences: from the first speech to about a second of quiet."""
+    def _split(self, blocks, emit, part=None):
+        """Cut the microphone into pieces: at every short pause, and after LONGEST seconds even if
+        people keep talking. part gets the unfinished piece about every 0.75 s."""
         from faster_whisper.vad import VadOptions, get_speech_timestamps
         opt = VadOptions(threshold=0.5, min_speech_duration_ms=160)
-        buf, talking, ear = np.zeros(0, "float32"), False, self.ear
+        buf, talking, ear, sent = np.zeros(0, "float32"), False, self.ear, 0
         while self.hearing and self.ear is ear:      # a new session has its own thread
             new = []
             try:
@@ -95,12 +144,19 @@ class Voice:
             if not new:
                 continue
             buf = np.concatenate([buf, *new])
-            speech = bool(get_speech_timestamps(buf[-17600:], opt))
+            speech = bool(get_speech_timestamps(buf[-self.PAUSE:], opt))
             if not talking:
-                talking = speech
+                talking, sent = speech, 0
                 if not speech:
-                    buf = buf[-24000:]
-            elif not speech or len(buf) > 25 * 16000:
+                    buf = buf[-16000:]
+            elif not speech:
                 emit(buf)
                 buf, talking = buf[:0], False
+            elif len(buf) > self.LONGEST * 16000:
+                cut = quietest(buf, len(buf) - 3 * 16000)
+                emit(buf[:cut])
+                buf, sent = buf[cut:], 0
+            elif part and len(buf) - sent >= 12000:
+                sent = len(buf)
+                part(buf)
         emit(None)

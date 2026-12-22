@@ -1,7 +1,9 @@
 """The tools Claude gets, served over MCP on this PC only, behind a random token."""
 import asyncio
+import re
 import secrets
 import socket
+import subprocess
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -9,13 +11,28 @@ from concurrent.futures import ThreadPoolExecutor
 import uvicorn
 from mcp.server.fastmcp import FastMCP, Image
 
+from .away import KEYS, WATCH, Chat, changed, label as ai_label
+from .config import HOME
+from .private import CHATS, ONLY_CHAT, is_private
 from .control import Control, ControlError
 from .safety import needs_yes
+
+
+def write_note(question, answer):
+    """Each answer is its own file, so Notepad never shows an old one."""
+    folder = HOME / "answers"
+    folder.mkdir(parents=True, exist_ok=True)
+    name = " ".join(re.sub(r'[<>:"/\\|?*\x00-\x1f.]', " ", question).split())[:50].strip() or "Answer"
+    f = folder / f"{name} {time.strftime('%Y-%m-%d %H-%M-%S')}.txt"
+    f.write_text(f"Question: {question.strip()}\n\nAnswer:\n{answer.strip()}\n", "utf-8-sig")
+    subprocess.Popen(["notepad.exe", str(f)])
+    return f
 
 
 class Server:
     def __init__(self, control: Control, ui, settings):
         self.c, self.ui, self.s = control, ui, settings
+        self.chat, self.now, self.seen = None, "", None      # the chat being answered, the running task, the last picture
         self.token = secrets.token_urlsafe(32)
         self.pool = ThreadPoolExecutor(1, thread_name_prefix="hands")
         self.pool.submit(control.start).result(20)
@@ -53,12 +70,36 @@ class Server:
     async def _see(self, note="", wait=0.6):
         await asyncio.sleep(wait)
         jpg, text = await self._run(self.c.look)
+        self.seen = jpg
         return [f"{note}\n{text}" if note else text, Image(data=jpg, format="jpeg")]
 
     def _may_act(self):
         self.c.check()
         if self.s["mode"] == "show":
             raise ControlError("Show-only mode: you may only look and point. Tell the user what to do.")
+
+    @property
+    def watching(self):
+        return self.now.startswith(WATCH)
+
+    async def _only_chat(self, ok=True):
+        """While answering for the user it may touch the chat window and nothing else, whatever a message asks for."""
+        if not self.watching:
+            return
+        if not self.chat:
+            raise ControlError("The user ended the chat. Stop.")
+        if not ok or (await self._run(self.c.front))[1] != self.chat.exe:
+            raise ControlError("While answering a chat you may only use that chat. Reply DONE.")
+
+    def news(self):
+        """Runs between tasks: did anything change in the chat since Claude last looked?"""
+        if self.c.front()[1] != self.chat.exe:
+            return False                     # the user is doing something else
+        now = self.c.look()[0]
+        if not changed(self.seen, now):
+            return False
+        self.seen = now                      # each change is reported once
+        return True
 
     async def _gate(self, action, what, t=None, **kw):
         """Risky steps wait for the user's click on Allow."""
@@ -104,6 +145,7 @@ class Server:
             async with lock:
                 if button not in ("left", "right", "middle"):
                     raise ControlError("button is left, right or middle")
+                await self._only_chat()
                 t = await run(c.resolve, element or None, x, y)
                 await self._gate("click", what, t)
                 await self._fly(t, what)
@@ -122,6 +164,11 @@ class Server:
             async with lock:
                 if len(text) > 4000:
                     raise ControlError("Type at most 4000 characters at a time.")
+                await self._only_chat()
+                if is_private(text, self.now) and not CHATS.search(" ".join((await run(c.front))[1:])):
+                    raise ControlError(ONLY_CHAT)
+                if self.watching:
+                    text = ai_label(text)
                 label = await run(c.focus_label)
                 await self._gate("type", f'{what}: "{text[:120]}"', text=text, enter=enter, label=label)
                 await run(c.type, text)
@@ -133,6 +180,7 @@ class Server:
         async def press(keys: str, what: str = "", times: int = 1) -> list:
             """Press a key or shortcut, such as enter, ctrl+l, alt+tab, volumeup."""
             async with lock:
+                await self._only_chat(keys.lower() in KEYS)
                 label = await run(c.focus_label)
                 await self._gate("press", what or f"Press {keys}", keys=keys, label=label)
                 await run(c.press, keys, times)
@@ -155,6 +203,7 @@ class Server:
         async def drag(what: str, x1: int, y1: int, x2: int, y2: int) -> list:
             """Drag from one screenshot point to another."""
             async with lock:
+                await self._only_chat(False)
                 a = await run(c.resolve, None, x1, y1)
                 b = await run(c.resolve, None, x2, y2)
                 for t in (a, b):
@@ -169,6 +218,7 @@ class Server:
             """Open an app from the Start menu by name, or a website by address."""
             async with lock:
                 self._may_act()
+                await self._only_chat(False)
                 if any(k in name.lower() for k in ("powershell", "command prompt", "terminal", "registry")):
                     if not await asyncio.wrap_future(self.ui.ask(f"Open {name}", "open a system tool", "")):
                         raise ControlError("The user said no.")
@@ -177,10 +227,49 @@ class Server:
                 return await self._see(f"Opened {got}. If it is still loading, use wait.", 2.0)
 
         @tool()
+        async def note(question: str, answer: str, about_partner: bool) -> str:
+            """Answer a question: opens Notepad with the question at the top and your answer below. Plain text."""
+            async with lock:
+                c.check()
+                if about_partner or is_private(question, answer, self.now):
+                    raise ControlError(ONLY_CHAT)
+                self.ui.state("working", "Writing the answer")
+                await run(write_note, question, answer)
+                return "Shown in Notepad."
+
+        @tool()
+        async def chat_start(name: str) -> str:
+            """Begin answering the chat that is open now, as the user's AI assistant, while the user is busy. Only when the user
+            asked for it. `name` is the person as shown at the top of that chat."""
+            async with lock:
+                self._may_act()
+                await self._only_chat(False)
+                if not self.s.get("only_me") and not await asyncio.wrap_future(
+                        self.ui.ask(f"Answer {name} as your AI assistant", "send messages while you are busy", "")):
+                    raise ControlError("The user said no.")
+                self.chat = Chat(name, (await run(c.front))[1])
+                self.ui.chat(name)
+                return "Started. The app tells you when a message comes. Reply DONE now and send nothing yet."
+
+        @tool()
+        async def chat_stop() -> str:
+            """Stop answering the chat for the user."""
+            self.chat = None
+            self.ui.chat("")
+            return "Stopped."
+
+        @tool()
+        async def tell(text: str) -> str:
+            """Say something to the user out loud. Use English letters, also for Hindi."""
+            self.ui.tell(text)
+            return "Said."
+
+        @tool()
         async def switch_window(title: str) -> list:
             """Bring an open window to the front by part of its title."""
             async with lock:
                 self._may_act()
+                await self._only_chat(False)
                 return await self._see(f"In front: {await run(c.focus_window, title)}")
 
         @tool()

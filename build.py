@@ -42,7 +42,7 @@ def main():
             sys.executable, "-m", "PyInstaller", str(ROOT / "app.py"), "--name", NAME, "--windowed", "--noconfirm",
             "--log-level", "WARN", "--icon", str(WORK / "icon.ico"), "--paths", str(ROOT),
             "--distpath", str(WORK / "dist"), "--workpath", str(WORK / "work"), "--specpath", str(WORK),
-            "--collect-data", "faster_whisper", "--collect-binaries", "ctranslate2", "--copy-metadata", "mcp",
+            "--collect-data", "faster_whisper", "--collect-all", "kaldi_native_fbank", "--collect-binaries", "ctranslate2", "--copy-metadata", "mcp",
             "--hidden-import", "PySide6.QtTextToSpeech", "--exclude-module", "tkinter"], check=True)
     built = WORK / "dist" / NAME
     print("built", built)

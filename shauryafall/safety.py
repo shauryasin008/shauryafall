@@ -7,11 +7,15 @@ RISKY = re.compile(
     r"order|checkout|transfer|confirm|book|subscribe|unsubscribe|sign out|log ?out|uninstall|install|"
     r"allow|accept|agree|authori[sz]e|approve|grant|format|reset|shut ?down|restart|call|share|"
     r"overwrite|replace)\b|भेज|हटा|भुगतान|खरीद", re.I)
-# With "Ask less" on, only these ask: money, deleting, software, and handing out access.
+# With "Ask less" on, only these ask: money, and what cannot be undone.
 SERIOUS = re.compile(
-    r"\b(delete|erase|empty|buy|purchase|pay|payment|order|checkout|transfer|uninstall|install|"
-    r"allow|authori[sz]e|approve|grant|format|reset|shut ?down|restart|remove account)\b|"
-    r"[₹$€£]\s?\d|हटा|भुगतान|खरीद", re.I)
+    r"\b(buy|purchase|pay|payment|checkout|place order|order now|transfer|empty recycle bin|"
+    r"(?:permanently|forever) delete|delete (?:permanently|forever|account)|format|factory reset|reset this pc)\b|"
+    r"[₹$€£]\s?\d|भुगतान|खरीद", re.I)
+GRANT = re.compile(r"\b(allow|approve|authori[sz]e|grant|accept)\b", re.I)
+# A command typed here can read or wipe anything on the PC.
+COMMANDS = {"cmd.exe", "powershell.exe", "pwsh.exe", "windowsterminal.exe", "conhost.exe", "openconsole.exe",
+            "wsl.exe", "bash.exe", "mintty.exe", "powershell_ise.exe", "regedit.exe"}
 MONEY = re.compile(r"checkout|payment|\bpay\b|\bupi\b|paytm|phonepe|gpay|paypal|razorpay|\bbank|net ?banking", re.I)
 GO_ON = re.compile(r"\b(confirm|submit|continue|proceed|place|accept|agree|next|send|subscribe|ok|yes)\b", re.I)
 PRIVATE_BOX = re.compile(
@@ -75,15 +79,16 @@ def needs_yes(action: str, *, exe="", title="", label="", what="", text="", keys
 
 def _serious(action, exe, title, label, what, text, k, enter):
     exe, sends = exe.lower(), enter or "\n" in text or "\r" in text or k.split("+")[-1:] == ["enter"]
-    if exe == "claude.exe":
-        if sends:                     # another Claude would act on it
-            return "send to Claude"
-    elif exe in SENSITIVE_APPS:
-        return f"act in {exe}"
-    if exe == "explorer.exe" and title.strip().lower() == "run":
+    if sends and exe in COMMANDS:
+        return "run a command"
+    if exe == "regedit.exe" and action != "press":
+        return "change the registry"
+    if sends and exe == "explorer.exe" and title.strip().lower() == "run":
         return "use the Run box"
-    if k in ("shift+delete", "win+r", "win+x", "ctrl+shift+delete") or (k == "delete" and exe == "explorer.exe"):
-        return f"press {k}"
+    if k == "shift+delete" and exe == "explorer.exe":
+        return "delete for good"
+    if action == "click" and exe == "claude.exe" and any(GRANT.search(s or "") for s in (label, what)):
+        return "give Claude permission"      # it must not approve its own kind's requests
     if action == "click" or sends:
         for s in (label, what):
             if m := SERIOUS.search(s or ""):

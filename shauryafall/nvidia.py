@@ -22,7 +22,7 @@ MAX_STEPS = 40
 MAX_IMAGE = 130_000        # bytes; bigger pictures may be refused when sent inline
 EXTRA = """
 
-Your tools are called look, click, type, press, scroll, drag, open, switch_window, point and wait.
+Your tools are called look, click, type, press, scroll, drag, open, switch_window, point, wait, note, tell, chat_start and chat_stop.
 Do not report what you did: after "type Rahul and press Greet" works, the whole answer is DONE.
 Copy each element id from the newest list, from the line that has the name you want.
 To enter numbers or text, click the place once and use type, not one button after another. In Calculator just type, such as 12*3=.
