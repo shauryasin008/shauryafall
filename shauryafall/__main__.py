@@ -19,7 +19,7 @@ from .control import Control
 from .models import EFFORTS, MODELS, effort_name, model_name
 from .nvidia import NvidiaBrain
 from .private import is_private
-from .server import Server
+from .server import Server, write_note
 from .setup import Setup, choose
 from .ui import Arrow, Pill, paint_logo
 from .voice import Voice
@@ -302,7 +302,11 @@ class App(QObject):
         threading.Thread(target=work, daemon=True).start()
 
     def _tell(self, text):
-        self._say(text)
+        """Out loud only while the mic is on. Otherwise it waits in the Important list, never anything about a private person."""
+        if self.s["speak"]:
+            self._say(text)
+        elif not is_private(text, self.server.chat.name if self.server.chat else ""):
+            self.server.pool.submit(write_note, "task", text, "", self.control, False)
         self.pill.set("done", text)
         self.rest.start(max(5000, min(20000, len(text) * 90)))
 

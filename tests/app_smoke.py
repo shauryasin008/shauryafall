@@ -58,6 +58,8 @@ spin()
 assert app.pill.text == "It is 564." and not app.box.isVisible()
 said = []
 app._say = said.append
+app.s.put("speak", True)
+app.voice.hearing = True
 from shauryafall import away  # noqa: E402
 k = app.box.count
 app.server.chat = away.Chat("Asha", "x.exe")

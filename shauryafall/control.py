@@ -615,6 +615,29 @@ class Control:
                     return self.title(h)
         return None
 
+    def close_tab(self, exe, name):
+        """Close a tab of that file if it holds no unsaved change, through Windows, with no keys. True if one was closed or none was open."""
+        for h, _ in self.windows():
+            if self.exe(h).lower() != exe:
+                continue
+            tabs = self.uia.ElementFromHandle(h).FindAll(4, self.uia.CreatePropertyCondition(30003, 50019))
+            for i in range(tabs.Length):
+                tab = tabs.GetElement(i)
+                label = tab.CurrentName or ""
+                if not label.lower().startswith(name.lower() + "."):
+                    continue
+                if "unmodified" not in label.lower():
+                    return False                   # the user is writing in it: leave it alone
+                buttons = tab.FindAll(4, self.uia.CreatePropertyCondition(30003, 50000))
+                for k in range(buttons.Length):
+                    b = buttons.GetElement(k)
+                    if "close" in (b.CurrentName or "").lower():
+                        self._pattern(b, "Invoke").Invoke()
+                        time.sleep(0.3)
+                        return True
+                return False
+        return True
+
     @staticmethod
     def front_title():
         b = ctypes.create_unicode_buffer(300)

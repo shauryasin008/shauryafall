@@ -18,13 +18,38 @@ from .control import Control, ControlError
 from .safety import needs_yes
 
 
-def write_note(question, answer):
-    """Each answer is its own file, so Notepad never shows an old one."""
-    folder = HOME / "answers"
+NOTES = {"question": "Questions", "task": "Important"}
+
+
+def write_note(kind, title, body, control=None, show=None):
+    """One file, so one Notepad tab, for questions and one for important things; each new entry goes at the end."""
+    folder = HOME / "notes"
     folder.mkdir(parents=True, exist_ok=True)
-    name = " ".join(re.sub(r'[<>:"/\\|?*\x00-\x1f.]', " ", question).split())[:50].strip() or "Answer"
-    f = folder / f"{name} {time.strftime('%Y-%m-%d %H-%M-%S')}.txt"
-    f.write_text(f"Question: {question.strip()}\n\nAnswer:\n{answer.strip()}\n", "utf-8-sig")
+    name = NOTES.get(kind, "Questions")
+    f = folder / f"{name}.txt"
+    head = "" if f.exists() else f"{name.upper()}\n{'=' * 60}\n"
+    title, body = title.strip(), body.strip()
+    entry = f"\n{time.strftime('%d %b %Y, %I:%M %p')}\n{'Q: ' if kind == 'question' else '• '}{title}\n"
+    entry += (f"\n{body}\n" if body else "") + f"{'-' * 60}\n"
+    with f.open("a", encoding="utf-8-sig" if head else "utf-8") as out:
+        out.write(head + entry)
+    if show is None:
+        show = kind == "question"        # answers come up at once; important things wait until asked for
+    if show:
+        show_note(kind, control)
+    return f
+
+
+def show_note(kind, control=None):
+    f = HOME / "notes" / f"{NOTES.get(kind, 'Questions')}.txt"
+    if not f.exists():
+        return None
+    # Notepad does not reload a file that changed, so its old tab is closed first (only when unchanged), then opened again.
+    if control:
+        try:
+            control.close_tab("notepad.exe", f.name)
+        except Exception:
+            pass
     subprocess.Popen(["notepad.exe", str(f)])
     return f
 
@@ -238,15 +263,23 @@ class Server:
                 return await self._see(f"Opened {got}. If it is still loading, use wait.", 2.0)
 
         @tool()
-        async def note(question: str, answer: str, about_partner: bool) -> str:
-            """Answer a question: opens Notepad with the question at the top and your answer below. Plain text."""
+        async def note(question: str, answer: str, about_partner: bool, kind: str = "question") -> str:
+            """Add to the user's Notepad list. kind="question": the question and your full answer. kind="task": something important to
+            do or remember, as `question`, with any details in `answer`. Plain text, short lines, blank lines between parts."""
             async with lock:
                 c.check()
                 if about_partner or is_private(question, answer, self.now):
                     raise ControlError(ONLY_CHAT)
-                self.ui.state("working", "Writing the answer")
-                await run(write_note, question, answer)
-                return "Shown in Notepad."
+                self.ui.state("working", "Writing it down")
+                await run(write_note, kind, question, answer, c)
+                return "Shown in Notepad." if kind == "question" else "Noted in the background."
+
+        @tool()
+        async def show_notes(kind: str = "task") -> str:
+            """Open the user's list in Notepad: kind="task" for the important things, "question" for past answers."""
+            async with lock:
+                c.check()
+                return "Shown." if await run(show_note, kind, c) else "That list is empty."
 
         @tool()
         async def chat_start(name: str) -> str:

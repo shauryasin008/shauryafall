@@ -50,7 +50,7 @@ def test_note_refuses(monkeypatch):
         call("type", "poem for my girlfriend", text="Roses are red")
     assert not wrote
     call("note", "what is 2+2", question="2+2", answer="4", about_partner=False)
-    assert wrote == [("2+2", "4")]
+    assert wrote[0][:3] == ("question", "2+2", "4")
 
 
 def test_only_its_own_replies_are_labelled(monkeypatch):
