@@ -45,6 +45,11 @@ def norm_keys(keys: str) -> str:
     return "+".join(mods + [p for p in parts if p not in ("ctrl", "shift", "alt", "win")])
 
 
+# Calling someone always needs a yes, even with "Ask less" on: a ring cannot be taken back.
+CALL = re.compile(r"\b(?:(?:start|join|place|make)\s+(?:a\s+)?)?(?:voice|video|audio)\s*call\b|^\s*(?:call|video|ring|dial)\b|"
+                  r"\bcall\s+(?:back|now|him|her|them)\b|कॉल|फ़?ोन\s*कर|\bphone\b(?!\s*number)", re.I)
+
+
 def needs_yes(action: str, *, exe="", title="", label="", what="", text="", keys="", enter=False, less=False):
     """Return a short reason when this action needs the user's yes, else None.
     `less` is the "Ask less" setting: ordinary clicks and messages go through."""
@@ -55,6 +60,8 @@ def needs_yes(action: str, *, exe="", title="", label="", what="", text="", keys
         return None
     if action == "type" and (PRIVATE_BOX.search(label or "") or PRIVATE_TEXT.search(text)):
         return "type private details"
+    if action == "click" and any(CALL.search(s or "") for s in (label, what)):
+        return "call someone"
     if less:
         return _serious(action, exe, title, label, what, text, k, enter)
     if exe.lower() in SENSITIVE_APPS:

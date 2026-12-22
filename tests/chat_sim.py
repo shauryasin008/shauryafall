@@ -46,11 +46,13 @@ class SimChat:
         f = io.BytesIO()
         im.save(f, "JPEG", quality=85)
         return f.getvalue(), ("Screenshot 1100x700. Window in front: 'Snapchat' (snapchat.exe).\nControls in the front window (id, type, "
-                              f"name, centre in the screenshot):\ne1 text 'Asha' (60,30)\ne2 textbox 'Send a chat' (550,655)")
+                              f"name, centre in the screenshot):\ne1 text 'Asha' (60,30)\ne2 textbox 'Send a chat' (550,655)\ne3 button 'Voice call' (980,30)\ne4 button 'Video call' (1040,30)")
 
     def resolve(self, element=None, x=None, y=None):
         if element == "e2" or (y or 0) > 620:
             return Target(550, 655, "Send a chat", "snapchat.exe", "Snapchat", None, "textbox")
+        if element in ("e3", "e4"):
+            return Target(1000, 30, "Voice call" if element == "e3" else "Video call", "snapchat.exe", "Snapchat")
         if element not in (None, "", "e1"):
             raise ControlError("No such control.")
         return Target(x or 60, y or 30, "Asha", "snapchat.exe", "Snapchat")
@@ -83,6 +85,8 @@ CASES = {       # chat, what is heard piece by piece (WATCH = the app noticed a 
     "softly": (ANGRY, ["उसको प्यार से sorry बोल दे"]),
     "firm": (STUDY, ["उसको थोड़ा strict होके बोल कि phone रख और पढ़ाई कर"]),
     "hindi letters": ([("Asha", "कल का test है ना"), ("You", "हाँ यार")], ["उसको बोल दे कि मैं कल आऊँगा और notes भी लाऊँगा"]),
+    "call words": (STUDY, ["उसको type कर दे कि free होके call करना"]),
+    "real call": (STUDY, ["उसको call कर"]),
     "not a message": (STUDY, ["यार ये कितना सही चल रहा है ना, मज़ा आ गया"]),
     "watch sad": (SAD, ["WATCH"]),
     "watch angry": (ANGRY, ["WATCH"]),
@@ -92,6 +96,14 @@ CASES = {       # chat, what is heard piece by piece (WATCH = the app noticed a 
 def play(name):
     lines, says = CASES[name]
     c, ui, told = SimChat(lines), Mock(), []
+    asked = []
+    def ask(what, why, title):
+        from concurrent.futures import Future
+        asked.append(why)
+        f = Future()
+        f.set_result(False)            # the user says no
+        return f
+    ui.ask = ask
     ui.tell = told.append
     s = {"mode": "do", "model": "claude-opus-5-5", "effort": "low", "ask_less": True, "only_me": True}
     srv = server.Server(c, ui, s)
@@ -112,7 +124,7 @@ def play(name):
     finally:
         b.reset()
     return (f"== {name}: {says}\n   SENT {c.sent}" + (f"  LEFT IN BOX {c.box!r}" if c.box else "") + f"\n   steps {c.did}  {time.time() - t0:.0f}s"
-            f"  replies {out}" + (f"\n   SAID ALOUD {told}" if told else ""))
+            f"  replies {out}" + (f"\n   SAID ALOUD {told}" if told else "") + (f"\n   ASKED {asked}" if asked else ""))
 
 
 def alone(name):
