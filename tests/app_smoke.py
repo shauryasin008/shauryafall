@@ -12,7 +12,7 @@ qt = QApplication([])
 m.Settings.put = lambda self, k, v: self.__setitem__(k, v)
 m.App._warm_brain = m.App._warm = lambda self: None
 app = m.App(qt, engine=sys.argv[1] if len(sys.argv) > 1 else "claude")
-app.s.update(consent=True, speak=False)
+app.s.update(consent=True, speak=False, only_me=False)
 sent = []
 app.brain.send = sent.append
 

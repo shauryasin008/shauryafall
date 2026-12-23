@@ -87,4 +87,4 @@ is part of what Claude is told. Anything about your partner is written only in t
 
 ## It learns how you work
 
-Tell it how you like something done and it remembers. See or delete the rules under **What I have learned from you** in the pill's menu. They are encrypted on your PC and are part of what Claude is told.
+Tell it how you like something done and it remembers. It also picks up habits and misheard words on its own as you use it. Everything it keeps is plain text in `Shaurya Fall Training` in your user folder: `Rules.txt` and `Words.txt`. Choose **Open my training folder** in the pill's menu to read, edit or delete any line. The lines are part of what Claude is told; the AI model itself is not retrained. Passwords, codes and anything about a person marked private are never saved there.

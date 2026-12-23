@@ -2,10 +2,12 @@
 import os
 import queue
 import threading
+import time
 
 import numpy as np
 import sounddevice as sd
 
+from . import learned, private
 from .config import HOME
 from .who import Who
 
@@ -42,6 +44,7 @@ class Voice:
         self.who = Who()
         self.lock, self.one = threading.Lock(), threading.Lock()
         self.hearing, self.paused, self.ear = False, False, None
+        self.names, self.names_at = "", 0.0
 
     def load(self):
         with self.lock:
@@ -76,13 +79,30 @@ class Voice:
             self.stream = None
         return np.concatenate(self.chunks) if self.chunks else np.zeros(0, "float32")
 
+    def _language(self, audio):
+        """Hindi or English. Left to itself the model takes short or noisy Hinglish for Portuguese or Indonesian."""
+        if self.s["language"]:
+            return self.s["language"]
+        p = dict(self.model.detect_language(audio)[2])
+        return "hi" if p.get("hi", 0) + p.get("ur", 0) >= p.get("en", 0) else "en"
+
+    def _names(self):
+        """Names and words the user uses, so they are written down right."""
+        if time.time() - self.names_at > 60:
+            self.names_at = time.time()
+            try:
+                self.names = ", ".join(dict.fromkeys(private.everyone() + learned.meant()))[:300]
+            except Exception:
+                self.names = ""
+        return self.names or None
+
     def text(self, audio, part=False):
         if len(audio) < 5000 or np.abs(audio).max() < 0.005:
             return ""
         self.load()
         with self.one:
-            segs, _ = self.model.transcribe(audio, language=self.s["language"], beam_size=2, vad_filter=True,
-                                            condition_on_previous_text=False, initial_prompt=MIXED,
+            segs, _ = self.model.transcribe(audio, language=self._language(audio), beam_size=2, vad_filter=True,
+                                            condition_on_previous_text=False, initial_prompt=MIXED, hotwords=self._names(),
                                             temperature=0 if part else [0, 0.4],
                                             # half a word can send the model into a loop
                                             no_repeat_ngram_size=3 if part else 0, max_new_tokens=110 if part else None)
@@ -120,6 +140,8 @@ class Voice:
             try:
                 if self.s.get("only_me"):
                     audio = self.who.mine(audio)
+                    if not len(audio) and tell is on_text:
+                        print("SKIP, another voice", flush=True)
                 if t := self.text(audio, tell is not on_text):
                     tell(t)
             except Exception as e:

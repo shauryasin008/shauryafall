@@ -42,6 +42,9 @@ def is_stop(text, pattern=STOP):
     return bool(pattern.fullmatch(" ".join(re.sub(r"[.,!?।\"'…-]+", " ", text.lower()).split())))
 # What Whisper tends to write down for noise and music.
 NOISE = {"you", "thank you", "thanks", "thanks for watching", "thank you for watching", "bye", "music", "okay", "hmm", "um"}
+MINE = "(own voice) "          # after HEARD: the voice was checked and is the user's
+NUDGE = ("You did nothing with that last part, but it was the user's own voice and sounds like a request to you. If it is, do it now, or ask "
+         "in one short sentence for what is missing. If it was said to another person, reply IGNORE.")
 CONSENT = ("While it works on a request, Shaurya Fall sends pictures of your main screen, the names of the "
            "buttons on it and your request to Claude (Anthropic), using your own Claude sign-in. That can "
            "include anything visible, so close private windows first.\n\nYour voice is turned into text on "
@@ -117,6 +120,7 @@ class App(QObject):
         self.s_tell.connect(self._tell)
         self.chat_timer = self._timer(self._chat_tick)
         self.opened, self.opened_at, self.cutter = [], {}, quick.Cutter()
+        self.aside, self.asked_at, self.nudged = [], 0.0, True
         self.box.sent.connect(self.run)
         self.rest = self._timer(lambda: self.pill.set("idle"), once=True)
         self.ask_timer = self._timer(lambda: self._answer(False), once=True)
@@ -425,6 +429,16 @@ class App(QObject):
             self._hand_over(got)
 
     def _hand_over(self, text):
+        """Requests go to Claude at once. Other talk waits and goes in one piece, so it costs one request and not twenty."""
+        now = time.time()
+        if quick.order(text):
+            self.asked_at, self.nudged = now, len(text.split()) < 3
+        elif not (self.opened or self.brain.busy or self.server.chat or now - self.asked_at < 45):
+            self.aside = [x for x in self.aside if now - x[0] < 600] + [(now, text)]
+            print(f"{time.strftime('%X')} HELD, {len(text.split())} words", flush=True)
+            if sum(len(x[1].split()) for x in self.aside) < 80:
+                return
+            text, self.aside, self.nudged = " ".join(x[1] for x in self.aside), [], True
         if self.opened:
             text += f" (already opened: {', '.join(self.opened)})"
             self.opened = []
@@ -477,7 +491,7 @@ class App(QObject):
             if not heard:
                 self.arrow.begin(self.pill.geometry().center())
         # One sender thread, so tasks start in the order they were given.
-        self.sender.submit(self._send, HEARD + text if heard else text)
+        self.sender.submit(self._send, HEARD + (MINE if self.s["only_me"] else "") + text if heard else text)
 
     def _send(self, text):
         try:
@@ -507,6 +521,11 @@ class App(QObject):
         print(f"{time.strftime('%X')} TASK {'failed' if bad else 'done'}", flush=True)      # what was said never goes to the log
         hush = is_private(task, text)
         heard = task.startswith(HEARD)
+        if (heard and not bad and not left and not self.nudged and self.s["only_me"] and not getattr(self.brain, "steps", 1)
+                and text.strip(" .").upper() in ("IGNORE", "DONE", "")):
+            self.nudged = True                   # once for each request
+            print(f"{time.strftime('%X')} NUDGE", flush=True)
+            return self.run(NUDGE, heard=True)
         if heard and text.strip(" .").upper() == "IGNORE":
             if not left and not self.talking:
                 self.arrow.rest()
@@ -516,7 +535,7 @@ class App(QObject):
         quiet = not bad and not text
         text = "Done." if quiet else text
         if heard and not hush:
-            self.box.add(task[len(HEARD):], "you")
+            self.box.add(task[len(HEARD):].replace(MINE, ""), "you")
         if not hush:
             self.box.add(text, "bad" if bad else "it")
         if self.s["speak"] and not bad and not quiet:
@@ -578,6 +597,7 @@ class App(QObject):
         m.addSeparator()
         m.addAction("People: names on each app…", self._people)
         m.addAction("What I have learned from you…", self._lessons)
+        m.addAction("Open my training folder", lambda: os.startfile(learned.folder()))
         m.addAction("Forget this conversation", self._forget)
         m.addAction("Quit", self.quit)
 

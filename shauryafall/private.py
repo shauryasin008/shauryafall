@@ -68,6 +68,14 @@ def people():
     return "\n".join(out)
 
 
+def everyone():
+    """Every name the user gave, to help speech recognition. Stays in memory."""
+    names = []
+    for r in load()["rows"]:
+        names += [r.get("who", ""), *(r.get("also") or "").split(","), *r.get("apps", {}).values()]
+    return list(dict.fromkeys(n.strip() for n in names if n.strip()))
+
+
 def _names():
     data = load()
     found = []

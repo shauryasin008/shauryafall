@@ -41,6 +41,19 @@ def to_open(text):
     return sorted(hits, key=hits.get)
 
 
+# Said to the PC, most likely: something to do, a question, or something to remember.
+ORDER = re.compile(
+    r"खोल|ओपन|चला|दबा|जाके|जाकर|जाओ|मैसेज|लिख|बोल|भेज|बता|दिखा|बंद|हटा|मिटा|सर्च|ढूं|ढूँ|स्क्रीन|कॉपी|पेस्ट|कॉल|लगा|कर ?दो|कर ?दे|करो|"
+    r"याद रख|नोट|क्या|कौन|कब|कहाँ|कहां|कितन|कैसे|क्यों|शौर्य|"
+    r"\b(?:open|close|launch|go to|click|press|scroll|play|pause|switch|minimi[sz]e|maximi[sz]e|search|find|show|tell|say|write|type|send|"
+    r"message|text|reply|call|copy|paste|delete|remove|make|create|turn|set|take|screenshot|remember|note|important|"
+    r"what|who|when|where|which|how|why|shaurya|khol\w*|kar ?do|karo|karde|bolo|bhej\w*|likh\w*|bata\w*|dikha\w*|band)\b", re.I)
+
+
+def order(text):
+    return bool(ORDER.search(text))
+
+
 # ---- cutting a sentence into finished parts while it is still being said
 END = re.compile(r"^(?:खोलो|खोल|खोलके|खोलकर|करो|कर|करके|करकर|दो|दे|दबाओ|चलाओ|जाओ|जाके|जाकर|kholo|karo|do)$", re.I)
 JOIN = re.compile(r"^(?:और|फिर|then|and|aur|phir)$", re.I)

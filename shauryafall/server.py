@@ -276,14 +276,14 @@ class Server:
                 return "Shown in Notepad." if kind == "question" else "Noted in the background."
 
         @tool()
-        async def learn(lesson: str, replaces: str = "") -> str:
+        async def learn(lesson: str, replaces: str = "", kind: str = "rule") -> str:
             """Remember how the user wants something done: one short, general sentence in English, from what the user said
-            themselves. `replaces` is the exact earlier line this corrects."""
+            themselves. `replaces` is the exact earlier line this corrects. kind="word" stores a misheard word as "heard = meant"."""
             async with lock:
                 c.check()
                 if self.watching:
                     raise ControlError("Only the user can teach you, not a chat.")
-                return "Learned." if await run(learned.add, lesson, replaces) else "That is private and is not stored."
+                return "Learned." if await run(learned.add, lesson, replaces, kind) else "That is private and is not stored."
 
         @tool()
         async def show_notes(kind: str = "task") -> str:

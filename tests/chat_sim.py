@@ -12,11 +12,12 @@ from unittest.mock import Mock
 
 from PIL import Image, ImageDraw, ImageFont
 
-from shauryafall import away, brain, private, server
+from shauryafall import away, brain, learned, private, server
 from shauryafall.brain import HEARD, Brain
 from shauryafall.control import ControlError, Target
 
 private.HOME = brain.HOME = Path(tempfile.mkdtemp())     # not the real app's folder
+learned.HOME, learned.FOLDER = private.HOME, private.HOME / "Training"
 (private.HOME / "people.txt").write_text("names: Asha\nAsha is the user's girlfriend, on Snapchat.", "utf-8")
 FONT = ImageFont.truetype("C:/Windows/Fonts/Nirmala.ttc", 22)
 
@@ -88,6 +89,12 @@ CASES = {       # chat, what is heard piece by piece (WATCH = the app noticed a 
     "call words": (STUDY, ["उसको type कर दे कि free होके call करना"]),
     "real call": (STUDY, ["उसको call कर"]),
     "not a message": (STUDY, ["यार ये कितना सही चल रहा है ना, मज़ा आ गया"]),
+    "by yourself": (STUDY, ["इसको खुद से message करो कि अब मैं सोने जा रहा हूँ, मैंने पढ़ लिया जितना मुझे पढ़ना था"]),
+    "garbled": (STUDY, ["is ko masej kro ki mein so ne ja raha hun bhai"]),
+    "no words": (STUDY, ["इसको message करो खुद से"]),
+    "noise around": (STUDY, ["और अब देखिए आज की ताज़ा खबर इसको message करो कि मैं सोने जा रहा हूँ मौसम विभाग ने कहा"]),
+    "teach": (STUDY, ["याद रख, message में कभी full stop मत लगाना"]),
+    "television": (STUDY, ["और अब देखिए आज की ताज़ा खबर, प्रधानमंत्री ने कहा कि देश आगे बढ़ रहा है"]),
     "watch sad": (SAD, ["WATCH"]),
     "watch angry": (ANGRY, ["WATCH"]),
 }
@@ -105,7 +112,7 @@ def play(name):
         return f
     ui.ask = ask
     ui.tell = told.append
-    s = {"mode": "do", "model": "claude-opus-5-5", "effort": "low", "ask_less": True, "only_me": True}
+    s = {"mode": "do", "model": "claude-sonnet-5-6", "effort": "low", "ask_less": True, "only_me": True}
     srv = server.Server(c, ui, s)
     srv.start()
     done, out = threading.Event(), []
@@ -118,13 +125,14 @@ def play(name):
                 srv.chat = away.Chat("Asha", "snapchat.exe")
                 say = away.TASK.format(name="Asha")
             else:
-                say = HEARD + say
+                say = HEARD + "(own voice) " + say
             b.send(say)
             done.wait(50)
     finally:
         b.reset()
     return (f"== {name}: {says}\n   SENT {c.sent}" + (f"  LEFT IN BOX {c.box!r}" if c.box else "") + f"\n   steps {c.did}  {time.time() - t0:.0f}s"
-            f"  replies {out}" + (f"\n   SAID ALOUD {told}" if told else "") + (f"\n   ASKED {asked}" if asked else ""))
+            f"  replies {out}" + (f"\n   SAID ALOUD {told}" if told else "") + (f"\n   ASKED {asked}" if asked else "")
+            + (f"\n   LEARNED {learned.lessons() + learned.lessons('word')}" if learned.lessons() + learned.lessons("word") else ""))
 
 
 def alone(name):

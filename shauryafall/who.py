@@ -84,11 +84,17 @@ class Who:
         if len(a) - starts[-1] > WIN:
             starts.append(len(a) - WIN)
         total, n = np.zeros(len(a), "float32"), np.zeros(len(a), "float32")
-        best = -1.0
+        # background sound pulls single moments down; the whole piece is steadier
+        whole = float(self.vector(a) @ self.me) if len(a) >= 6400 else -1.0
+        best = whole
         for i in starts:
             w = a[i:i + WIN]
             s = float(self.vector(w) @ self.me) if len(w) >= 6400 and np.abs(w).max() > 0.005 else 0.0
             best = max(best, s)
             total[i:i + WIN] += s
             n[i:i + WIN] += 1
-        return a[total / np.maximum(n, 1) >= SAME * 0.8] if best >= SAME else a[:0]
+        if best < SAME:
+            return a[:0]
+        mine = np.flatnonzero(total / np.maximum(n, 1) >= SAME * 0.8)
+        # one unbroken stretch: cutting out moments in between would cut words in half
+        return a[mine[0]:mine[-1] + 1] if len(mine) else a
