@@ -594,12 +594,20 @@ class App(QObject):
             sub = m.addMenu("Effort: " + effort_name(self.s["effort"]))
             for name, label in EFFORTS:
                 toggle(sub, label, self.s["effort"] == name, lambda _=0, n=name: self._choose("effort", n))
+        m.addAction("Switch between Claude and NVIDIA…", self._switch_engine)
         m.addSeparator()
         m.addAction("People: names on each app…", self._people)
         m.addAction("What I have learned from you…", self._lessons)
         m.addAction("Open my training folder", lambda: os.startfile(learned.folder()))
         m.addAction("Forget this conversation", self._forget)
         m.addAction("Quit", self.quit)
+
+    def _switch_engine(self):
+        """Ask again which AI to use, the next time the app starts."""
+        self.s.put("engine", None)
+        self.s.put("consent", False)
+        self.pill.set("done", "Quit and open me again to choose")
+        self.rest.start(5000)
 
     def _chat_onoff(self):
         self.s.put("show_chat", not self.s["show_chat"])

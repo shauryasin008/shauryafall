@@ -30,7 +30,7 @@ class Logo(QWidget):
 class Setup(QDialog):
     checked = Signal(str, object)
 
-    def __init__(self, offer_claude=False, check=check_key, save=save_key):
+    def __init__(self, check=check_key, save=save_key):
         super().__init__(None, Qt.WindowStaysOnTopHint)
         self.check, self.save, self.engine = check, save, None
         self.setWindowTitle("Set up Shaurya Fall")
@@ -75,12 +75,6 @@ class Setup(QDialog):
         self.go.setDefault(True)
         self.go.clicked.connect(self._go)
         box.addWidget(self.go)
-        if offer_claude:
-            other = QPushButton("Use my Claude plan instead", objectName="link")
-            other.setFont(font(12))
-            other.setAutoDefault(False)
-            other.clicked.connect(self._claude)
-            box.addWidget(other)
         self.checked.connect(self._checked)
 
     @staticmethod
@@ -107,24 +101,54 @@ class Setup(QDialog):
         self.engine = "nvidia"
         self.accept()
 
-    def _claude(self):
-        self.engine = "claude"
+
+class Pick(QDialog):
+    """The first question of all: Claude, or NVIDIA's free key?"""
+
+    def __init__(self, has_claude):
+        super().__init__(None, Qt.WindowStaysOnTopHint)
+        self.engine = None
+        self.setWindowTitle("Set up Shaurya Fall")
+        self.setFixedWidth(500)
+        self.setStyleSheet(
+            "QDialog{background:#15171C} QLabel{color:#F4F1EA} QLabel#soft{color:#9BA1AB}"
+            "QPushButton{border-radius:10px;padding:0 18px;min-height:46px;background:#2A2E36;color:#F4F1EA}"
+            "QPushButton:hover{background:#363B45} QPushButton:focus{border:1px solid #FFB02E}"
+            "QPushButton:disabled{color:#6B717B}")
+        box = QVBoxLayout(self)
+        box.setContentsMargins(30, 26, 30, 24)
+        box.setSpacing(12)
+        box.addWidget(Setup._text("Which AI should do the work?", 20, True))
+        claude = QPushButton("Claude (my Claude plan)")
+        claude.setEnabled(has_claude)
+        nvidia = QPushButton("NVIDIA (free API key)")
+        for button, name in ((claude, "claude"), (nvidia, "nvidia")):
+            button.setFont(font(14, True))
+            button.setAutoDefault(False)
+            button.clicked.connect(lambda _=0, n=name: self._pick(n))
+            box.addWidget(button)
+        box.addWidget(Setup._text(
+            "Claude uses your plan's limits. NVIDIA is free but slower and makes more mistakes."
+            + ("" if has_claude else " To use Claude, install Claude Code and sign in first."), 12, soft=True))
+
+    def _pick(self, engine):
+        self.engine = engine
         self.accept()
 
 
 def choose(settings):
-    """Which engine to use. Asks on the first start; returns None when the window is closed."""
+    """Which engine to use. Asks until it has an answer; returns None when a window is closed."""
     if settings["engine"]:
         return settings["engine"]
-    if settings["consent"]:            # set up before there was a choice: it runs on Claude
-        return "claude"
-    d = Setup(offer_claude=bool(find_claude()))
-    if not d.exec():
+    pick = Pick(bool(find_claude()))
+    if not pick.exec():
         return None
-    settings.put("engine", d.engine)
-    if d.engine == "nvidia":           # that window already said what is sent and where
-        settings.put("consent", True)
-    return d.engine
+    if pick.engine == "nvidia":
+        if not Setup().exec():
+            return None
+        settings.put("consent", True)  # that window said what is sent and where
+    settings.put("engine", pick.engine)
+    return pick.engine
 
 
 if __name__ == "__main__":
