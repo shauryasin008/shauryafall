@@ -12,6 +12,7 @@ import uvicorn
 from mcp.server.fastmcp import FastMCP, Image
 
 from .frames import Frames
+from .guard import Guard
 from .away import KEYS, WATCH, Chat, changed, label as ai_label
 from . import learned
 from .config import HOME
@@ -60,6 +61,7 @@ class Server:
     def __init__(self, control: Control, ui, settings):
         self.c, self.ui, self.s = control, ui, settings
         self.chat, self.now, self.seen, self.at = None, "", None, None      # the chat being answered, the running task, the last picture
+        self.guard = Guard(settings)
         self.token = secrets.token_urlsafe(32)
         self.pool = ThreadPoolExecutor(1, thread_name_prefix="hands")
         self.pool.submit(control.start).result(20)
@@ -109,12 +111,14 @@ class Server:
     async def _run(self, fn, *a):
         return await asyncio.get_running_loop().run_in_executor(self.pool, fn, *a)
 
-    async def _see(self, note="", wait=0.3):
+    async def _see(self, note="", wait=0.3, act=None, acted=True):
         await asyncio.sleep(wait)
         self.at = (await self._run(self.c.front))[0]      # keys go to this window or nowhere
         began = time.perf_counter()
         jpg, text = await self._run(self.c.look)
         print(f"  capture {(time.perf_counter() - began) * 1000:.0f} ms", flush=True)
+        warn = self.guard.seen(act, self.seen, jpg) if acted else ""
+        note = f"{note} {warn}".strip() if warn else note
         self.seen = jpg
         if said := self.meanwhile():
             note = f"[user-{self.mark}] The user just said, while you were working: {said}\n{note}"
@@ -122,6 +126,8 @@ class Server:
 
     def _may_act(self):
         self.c.check()
+        if why := self.guard.limit():
+            raise ControlError(f"{why} Do nothing more: tell the user in one sentence what is done and what is left.")
         if self.s["mode"] == "show":
             raise ControlError("Show-only mode: you may only look and point. Tell the user what to do.")
 
@@ -187,7 +193,7 @@ class Server:
         async def look() -> list:
             """See the screen: a screenshot plus the controls in the front window, with ids."""
             async with lock:
-                return await self._see(wait=0)
+                return await self._see(wait=0, acted=False)
 
         @tool()
         async def click(what: str, element: str = "", x: int | None = None, y: int | None = None,
@@ -200,6 +206,9 @@ class Server:
                     raise ControlError("button is left, right or middle")
                 await self._only_chat()
                 t = await run(c.resolve, element or None, x, y)
+                act = ("click", t.label, t.x, t.y, button, count)
+                if why := self.guard.repeat(act):
+                    raise ControlError(why)
                 await self._gate("click", what, t)
                 await self._fly(t, what)
                 # The screen may have changed while the user was deciding.
@@ -208,17 +217,26 @@ class Server:
                     raise ControlError("The screen changed under that spot. Call look again.")
                 await run(c.click, t2, button, max(1, min(count, 3)), real_mouse)
                 self.ui.ping()
-                return await self._see(f"Clicked {t2.label or 'that spot'}.")
+                return await self._see(f"Clicked {t2.label or 'that spot'}.", act=act)
 
         @tool(name="type")
-        async def type_(text: str, what: str = "Type", enter: bool = False, ai_reply: bool = False) -> list:
-            """Type into the control that has focus. Click it first. enter=true presses Enter after.
+        async def type_(text: str, what: str = "Type", enter: bool = False, ai_reply: bool = False,
+                        element: str = "") -> list:
+            """Type into a text box. Give its id as `element` and it is clicked first, in this same step; without it the text
+            goes to whatever has focus. enter=true presses Enter after.
             In chat apps Enter sends the message. ai_reply=true only for a chat reply that you made up yourself and that goes out
             without the user giving its words; the app then labels it. Never for words the user dictated."""
             async with lock:
                 if len(text) > 4000:
                     raise ControlError("Type at most 4000 characters at a time.")
                 await self._only_chat()
+                if element:
+                    t = await run(c.resolve, element, None, None)
+                    await self._gate("click", what, t)
+                    await self._fly(t, what)
+                    await run(c.click, t, "left", 1, False)
+                    await asyncio.sleep(0.1)
+                    await self._same_window()
                 if is_private(text, self.now) and not CHATS.search(" ".join((await run(c.front))[1:])):
                     raise ControlError(ONLY_CHAT)
                 if self.watching or ai_reply:
@@ -226,6 +244,8 @@ class Server:
                 label = await run(c.focus_label)
                 await self._gate("type", f'{what}: "{text[:120]}"', text=text, enter=enter, label=label)
                 await self._same_window()
+                if enter and not self.guard.send(text, self.now):
+                    raise ControlError("That exact text was already sent in this task. Do not send it again. Check the screen.")
                 await run(c.type, text)
                 if enter:
                     await self._same_window()
@@ -237,11 +257,13 @@ class Server:
             """Press a key or shortcut, such as enter, ctrl+l, alt+tab, volumeup."""
             async with lock:
                 await self._only_chat(keys.lower() in KEYS)
+                if why := self.guard.repeat(("press", keys.lower())):
+                    raise ControlError(why)
                 label = await run(c.focus_label)
                 await self._gate("press", what or f"Press {keys}", keys=keys, label=label)
                 await self._same_window()
                 await run(c.press, keys, times)
-                return await self._see(f"Pressed {keys}.")
+                return await self._see(f"Pressed {keys}.", act=("press", keys.lower()))
 
         @tool()
         async def scroll(direction: str, notches: int = 5, element: str = "",
@@ -364,4 +386,4 @@ class Server:
                 note = "The screen is still now." if stable else "The screen is still changing."
                 if changes > 1:
                     note += " It changed several times while you waited, so something may have appeared and gone."
-                return await self._see(note, wait=0)
+                return await self._see(note, wait=0, acted=False)

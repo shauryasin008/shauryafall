@@ -10,7 +10,7 @@ from collections import deque
 from pathlib import Path
 
 from .config import HOME
-from . import learned
+from . import learned, stats
 from .learned import told
 from .private import people
 
@@ -19,7 +19,9 @@ You see and act only through the fall tools.
 
 How to work:
 - For a task, start with look unless the first step is plainly open. Prefer control ids to x,y.
+- For a task with several steps, know what the finished result looks like before you start, and check the screen shows it before DONE. If something unexpected appears (error, popup, sign-in page, failed download), deal with it if that is safe, otherwise say what stopped you. Never call a thing done that you did not see.
 - Every action returns a fresh screenshot. Use it to check that the step worked. Do not call look again for nothing.
+- To fill a box, call type with its element id: no separate click. Use as few calls as you can.
 - Prefer short routes: open a website by its address, use keyboard shortcuts.
 - A screenshot goes to the clipboard: press win+printscreen, click where it is wanted, press ctrl+v. Do not open any folder to attach it.
 - Open apps and sites only with open: it goes to the window or tab already there. Never make a new tab (ctrl+t) for a site that is open.
@@ -160,6 +162,8 @@ class Brain:
             self.steps = 0
             self.began = self.since = time.perf_counter()
             self.thinking = 0.0
+            if guard := getattr(self.srv, "guard", None):
+                guard.start()
             self.recent.append(text)
             if (now := learned.stamp()) != self.stamp:      # the user may have edited the training folder
                 self.stamp, self.fresh = now, True
@@ -270,6 +274,10 @@ class Brain:
             while nxt and nxt.startswith(HEARD) and self.queue and self.queue[0].startswith(HEARD):
                 nxt += " " + self.queue.popleft()[len(HEARD):]      # what was said meanwhile is one request
             stopped = self.srv.c.stop.is_set()
+            if (guard := getattr(self.srv, "guard", None)) and self.began:
+                took = time.perf_counter() - self.began
+                stats.add(dict(at=int(time.time()), seconds=round(took, 1), claude=round(self.thinking, 1),
+                               actions=guard.actions, misses=guard.misses, ok=not bad, stopped=stopped))
             self.on_done(self.now, None if stopped else text, bad and not stopped, len(self.queue) + bool(nxt))
             if nxt:
                 try:
