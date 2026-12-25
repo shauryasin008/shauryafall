@@ -45,6 +45,11 @@ def cuda_ready():
     return bool(dirs)
 
 
+def apps_to_hint():
+    """Installed apps whose names are otherwise written as a better known word: "G Hub" came out as "GitHub"."""
+    return ["G Hub"] if os.path.isdir(os.path.join(os.environ.get("ProgramFiles", ""), "LGHUB")) else []
+
+
 class Voice:
     PAUSE, LONGEST = 11200, 8      # samples of quiet (0.7 s) that end a piece; seconds
 
@@ -101,7 +106,7 @@ class Voice:
         if time.time() - self.names_at > 60:
             self.names_at = time.time()
             try:
-                self.names = ", ".join(dict.fromkeys(private.everyone() + learned.meant()))[:300]
+                self.names = ", ".join(dict.fromkeys(private.everyone() + learned.meant() + apps_to_hint()))[:300]
             except Exception:
                 self.names = ""
         return self.names or None

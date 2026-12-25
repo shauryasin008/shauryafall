@@ -8,6 +8,7 @@ SITES = {
     "snapchat": ("snap ?chat|स्नैपचैट", "https://web.snapchat.com"),
     "gmail": ("gmail|जीमेल", "https://mail.google.com"),
     "chatgpt": ("chat ?gpt", "https://chatgpt.com"),
+    "g hub": ("(?:logitech )?(?:g[ -]?hub|जी ?हब)", "G HUB"),
     "google": ("google|गूगल", "https://www.google.com"),
     "browser": ("(?:default )?browser|ब्राउज़र|ब्राउजर", None),
     "chrome": ("(?:google )?chrome|क्रोम", "Google Chrome"),
