@@ -16,7 +16,7 @@ from .brain import HEARD, Brain
 from .chat import Chat
 from .codex import CodexBrain
 from .config import HOME, Settings
-from .control import Control
+from .control import Control, shows
 from .models import EFFORTS, MODELS, effort_name, model_name
 from .nvidia import NvidiaBrain
 from .safety import needs_yes
@@ -488,6 +488,17 @@ class App(QObject):
         print(f"{time.strftime('%X')} PART, {len(text.split())} words", flush=True)
         self.run(text, heard=True)
 
+    def _go(self, site, url):
+        """Take the tab in front to another page of the same site. No new tab."""
+        try:
+            if not shows(self.control.front()[2], site):
+                return
+            self.control.press("ctrl+l")
+            time.sleep(0.15)
+            self.control.type(url + "\n")
+        except Exception as e:
+            print("next step:", type(e).__name__, flush=True)
+
     def _open_now(self, name):
         try:
             if name in self.control.front_title().lower():
@@ -500,6 +511,10 @@ class App(QObject):
     def _over(self, text):
         """Something the open microphone picked up."""
         plain = text.lower().strip(" .,!?।\"'")
+        if self.asking and self.voice.hearing and self.s["only_me"] and self.voice.who.known():     # a yes by voice, the user's only
+            if quick.YES.fullmatch(text.strip()) or quick.NO.fullmatch(text.strip()):
+                self.cutter.final(text)
+                return self._answer(bool(quick.YES.fullmatch(text.strip())))
         if not self.voice.hearing or len(plain) < 2 or plain in NOISE:
             return
         if self.s["mode"] != "show" and not (self.tts and self.tts.state() == self.tts.State.Speaking) and self._dictate(text, True):
@@ -518,6 +533,13 @@ class App(QObject):
             self.stop_flag.clear()
             times = 3 if keys.startswith("volume") else 1
             self.server.pool.submit(self._press_said, keys, times)
+            return
+        if not self.brain.busy and not self.server.chat and self.s["mode"] != "show" \
+                and (step := quick.next_step(text, self.control.front_title())):
+            print(f"{time.strftime('%X')} NEXT {step[1]}", flush=True)
+            self.cutter.final(text)
+            self.stop_flag.clear()
+            self.server.pool.submit(self._go, *step)
             return
         self._part(text, more=False)
         if rest := self.cutter.final(text):

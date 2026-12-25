@@ -627,6 +627,17 @@ class Control:
     def _step_tabs(self, site, wins):
         """Some browsers (Dia) tell Windows about the showing tab only, so go through tabs 1 to 9 and read the title."""
         browsers = {os.path.basename(default_browser()).lower(), "dia.exe", "chrome.exe", "msedge.exe", "brave.exe", "firefox.exe"}
+        seen = self.__dict__.setdefault("tabs", {})        # (window, number) -> title, from earlier looks
+        open_now = {h for h, _ in wins}
+        for (h, n), title in list(seen.items()):
+            if h in open_now and shows(title, site) and self._bring(h):
+                self.check()
+                if u32.GetForegroundWindow() == h:
+                    self.press(f"ctrl+{n}")
+                    time.sleep(0.12)
+                    if shows(self.title(h), site):
+                        return self.title(h)
+                del seen[h, n]                             # tabs have moved since: look again
         for h, _ in wins:
             if self.exe(h).lower() not in browsers or not self._bring(h):
                 continue
@@ -636,8 +647,9 @@ class Control:
                     break
                 self.press(f"ctrl+{n}")
                 time.sleep(0.12)
-                if shows(self.title(h), site):
-                    return self.title(h)
+                seen[h, n] = self.title(h)
+                if shows(seen[h, n], site):
+                    return seen[h, n]
         return None
 
     def close_tab(self, exe, name):

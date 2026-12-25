@@ -62,6 +62,28 @@ INSTANT = [(re.compile(rf"(?:please )?(?:{words})[\s.!,।]*", re.I), keys) for 
 )]
 
 
+# The usual next steps on a site that is in front, ready made: the address is known, so no model is asked.
+_GO = r"(?:(?:open|show|go to) )?(?:my )?"
+_END = r"(?: (?:खोलो|खोल दो|खोल दे|खोल|चलाओ|दिखाओ|kholo|khol do|chalao|dikhao))?[\s.!,।]*"
+NEXT = [(re.compile(_GO + rf"(?:{words})" + _END, re.I), site, url) for words, site, url in (
+    ("reels?|रील्स?", "Instagram", "instagram.com/reels/"),
+    ("messages?|inbox|dms?|मैसेज", "Instagram", "instagram.com/direct/inbox/"),
+    ("explore|एक्सप्लोर", "Instagram", "instagram.com/explore/"),
+    ("shorts|शॉर्ट्स", "YouTube", "youtube.com/shorts/"),
+    ("subscriptions", "YouTube", "youtube.com/feed/subscriptions"),
+    ("history|हिस्ट्री", "YouTube", "youtube.com/feed/history"),
+)]
+YES = re.compile(r"(?:yes|yes,? allow(?: it)?|allow(?: it| karo| kar do)?|haan(?: karo| kar do)?|हाँ|हां|(?:हाँ|हां) कर दो|अलाउ(?: करो| कर दो)?)[\s.!,।]*", re.I)
+NO = re.compile(r"(?:no|don'?t|cancel|nahi|mat karo|नहीं|मत करो)[\s.!,।]*", re.I)
+
+
+def next_step(text, title):
+    """(site, address) when the whole sentence names a usual next step on the site whose window is in front."""
+    from .control import shows
+    text = text.strip()
+    return next(((site, url) for rx, site, url in NEXT if rx.fullmatch(text) and shows(title, site)), None)
+
+
 def instant(text):
     """The key to press when the whole sentence is one simple command, else None."""
     text = text.strip()
