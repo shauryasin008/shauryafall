@@ -30,6 +30,8 @@ When a task works, it says nothing and is ready for the next one. If you asked a
 
 If another app owns Ctrl+Space, it uses Ctrl+Shift+Space. The pill tells you which at start.
 
+You can also pick **ChatGPT**: it runs through the Codex app signed in with your ChatGPT account and uses your ChatGPT plan's limits. Codex's own shell, browser and plugins are switched off for it.
+
 ## Safety and privacy
 
 - While it works, pictures of your main screen, button names and your request go to the AI you chose: NVIDIA, or Claude (Anthropic). "Share only the window in front" blacks out the rest.

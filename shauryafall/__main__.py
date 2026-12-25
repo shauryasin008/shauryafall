@@ -14,6 +14,7 @@ from PySide6.QtWidgets import QApplication, QMenu, QMessageBox, QSystemTrayIcon
 from . import away, dictate, learned, quick
 from .brain import HEARD, Brain
 from .chat import Chat
+from .codex import CodexBrain
 from .config import HOME, Settings
 from .control import Control
 from .models import EFFORTS, MODELS, effort_name, model_name
@@ -91,13 +92,13 @@ class App(QObject):
     def __init__(self, qt, settings=None, engine="claude"):
         super().__init__()
         self.qt, self.s, self.engine = qt, settings or Settings(), engine
-        self.who = "NVIDIA" if engine == "nvidia" else "Claude"
+        self.who = {"nvidia": "NVIDIA", "chatgpt": "ChatGPT"}.get(engine, "Claude")
         self.pill, self.arrow, self.box = Pill(), Arrow(), Chat()
         self.stop_flag = threading.Event()
         self.control = Control(self.stop_flag, lambda: self.s["front_window_only"])
         self.server = Server(self.control, self, self.s)
         self.server.start()
-        self.brain = (NvidiaBrain if engine == "nvidia" else Brain)(self.server, self.s, self._says, self._finished)
+        self.brain = {"nvidia": NvidiaBrain, "chatgpt": CodexBrain}.get(engine, Brain)(self.server, self.s, self._says, self._finished)
         self.voice = Voice(self.s, self.s_level.emit)
         self.sender = ThreadPoolExecutor(1)
         self.asking, self.talking, self.chat_looking, self.escs, self.tts, self.t0 = None, False, False, [], None, 0.0
@@ -633,6 +634,8 @@ class App(QObject):
         toggle(m, "Speak replies", self.s["speak"], lambda on: self.s.put("speak", on))
         if self.engine == "nvidia":
             m.addAction("Change NVIDIA key", lambda: Setup().exec())
+        elif self.engine == "chatgpt":
+            self._effort_menu(m, toggle)
         else:
             now = self.s["model"]
             sub, last = m.addMenu(f"Claude model: {model_name(now)}"), None
@@ -643,16 +646,19 @@ class App(QObject):
                     head.setEnabled(False)
                     last = family
                 toggle(sub, label, now == name, lambda _=0, n=name: self._choose("model", n))
-            sub = m.addMenu("Effort: " + effort_name(self.s["effort"]))
-            for name, label in EFFORTS:
-                toggle(sub, label, self.s["effort"] == name, lambda _=0, n=name: self._choose("effort", n))
-        m.addAction("Switch between Claude and NVIDIA…", self._switch_engine)
+            self._effort_menu(m, toggle)
+        m.addAction("Switch AI: Claude, ChatGPT or NVIDIA…", self._switch_engine)
         m.addSeparator()
         m.addAction("People: names on each app…", self._people)
         m.addAction("What I have learned from you…", self._lessons)
         m.addAction("Open my training folder", lambda: os.startfile(learned.folder()))
         m.addAction("Forget this conversation", self._forget)
         m.addAction("Quit", self.quit)
+
+    def _effort_menu(self, m, toggle):
+        sub = m.addMenu("Effort: " + effort_name(self.s["effort"]))
+        for name, label in EFFORTS:
+            toggle(sub, label, self.s["effort"] == name, lambda _=0, n=name: self._choose("effort", n))
 
     def _switch_engine(self):
         """Ask again which AI to use, the next time the app starts."""

@@ -8,6 +8,7 @@ from PySide6.QtGui import QDesktopServices, QPainter
 from PySide6.QtWidgets import QApplication, QDialog, QHBoxLayout, QLabel, QLineEdit, QPushButton, QVBoxLayout, QWidget
 
 from .brain import find_claude
+from .codex import find_codex
 from .nvidia import KEY_PAGE, check_key, save_key
 from .ui import font, paint_logo
 
@@ -121,8 +122,10 @@ class Pick(QDialog):
         box.addWidget(Setup._text("Which AI should do the work?", 20, True))
         claude = QPushButton("Claude (my Claude plan)")
         claude.setEnabled(has_claude)
+        chatgpt = QPushButton("ChatGPT (my ChatGPT plan, through Codex)")
+        chatgpt.setEnabled(bool(find_codex()))
         nvidia = QPushButton("NVIDIA (free API key)")
-        for button, name in ((claude, "claude"), (nvidia, "nvidia")):
+        for button, name in ((claude, "claude"), (chatgpt, "chatgpt"), (nvidia, "nvidia")):
             button.setFont(font(14, True))
             button.setAutoDefault(False)
             button.clicked.connect(lambda _=0, n=name: self._pick(n))
