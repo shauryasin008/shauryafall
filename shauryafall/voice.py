@@ -1,6 +1,7 @@
 """Hold-to-talk speech, turned into text on this PC by Whisper."""
 import os
 import queue
+import re
 import threading
 import time
 
@@ -16,6 +17,15 @@ from .who import Who
 # On noise the model may repeat this, so it must not hold anything that could be taken as a command to open something.
 MIXED = ("Hinglish: computer पर video अच्छा था, screen में tabs थे, search history और photo, किसी का message आया। "
          "The window was minimized.")
+
+
+def clean(text):
+    """The model sometimes loops on noise ("जे जे जे जे", "hhhhh"). Such repeats are not speech."""
+    text = re.sub(r"([^\W\d_])\1{3,}", r"\1", text)
+    words = text.split()
+    if len(words) >= 4 and len({w.lower().strip(".,!?।") for w in words}) == 1:
+        return ""
+    return re.sub(r"(?<!\S)([^\s\d]+)(?:\s+\1(?!\S)){3,}", r"\1", " ".join(words))
 
 
 def quietest(a, start):
@@ -106,7 +116,7 @@ class Voice:
                                             temperature=0 if part else [0, 0.4],
                                             # half a word can send the model into a loop
                                             no_repeat_ngram_size=3 if part else 0, max_new_tokens=110 if part else None)
-            return " ".join(s.text.strip() for s in segs).strip()
+            return clean(" ".join(s.text.strip() for s in segs))
 
     # ---- always listening ------------------------------------------------
     def listen(self, on_text, on_error, on_part=None):

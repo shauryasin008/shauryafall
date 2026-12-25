@@ -11,13 +11,14 @@ from PySide6.QtCore import QAbstractNativeEventFilter, QLockFile, QObject, Qt, Q
 from PySide6.QtGui import QIcon, QPainter, QPixmap
 from PySide6.QtWidgets import QApplication, QMenu, QMessageBox, QSystemTrayIcon
 
-from . import away, learned, quick
+from . import away, dictate, learned, quick
 from .brain import HEARD, Brain
 from .chat import Chat
 from .config import HOME, Settings
 from .control import Control
 from .models import EFFORTS, MODELS, effort_name, model_name
 from .nvidia import NvidiaBrain
+from .safety import needs_yes
 from .private import is_private
 from .server import Server, write_note
 from .setup import Setup, choose
@@ -120,6 +121,7 @@ class App(QObject):
         self.s_tell.connect(self._tell)
         self.chat_timer = self._timer(self._chat_tick)
         self.opened, self.opened_at, self.cutter = [], {}, quick.Cutter()
+        self.dictation = dictate.Dictation()
         self.aside, self.asked_at, self.nudged = [], 0.0, True
         self.box.sent.connect(self.run)
         self.rest = self._timer(lambda: self.pill.set("idle"), once=True)
@@ -415,6 +417,8 @@ class App(QObject):
             return
         if not self.voice.hearing or self.s["mode"] == "show" or (self.tts and self.tts.state() == self.tts.State.Speaking):
             return
+        if more and self._dictate(text, False):
+            return
         names = quick.to_open(text)
         for n in names:
             if n == "browser" and len(names) > 1:
@@ -427,6 +431,35 @@ class App(QObject):
             threading.Thread(target=self._open_now, args=(n,), daemon=True).start()     # not behind Claude's own steps
         if more and (got := self.cutter.part(text)):
             self._hand_over(got)
+
+    def _dictate(self, text, final):
+        """Words to be typed exactly go straight to the cursor. True when this speech was taken."""
+        if final and self.dictation.on and is_stop(text):
+            self.dictation.off()
+            self.pill.set("done", "Typing stopped.")
+            self.rest.start(1500)
+            return True
+        got = self.dictation.feed(text, final, may_start=not (self.brain.busy or self.server.chat))
+        if got is None:
+            return False
+        words, note = got
+        if words and not self.brain.busy:
+            self.stop_flag.clear()
+            self.server.pool.submit(self._type_said, words)     # the hands thread keeps the order
+        if note:
+            self.pill.set("done", note)
+            self.rest.start(4000)
+        return True
+
+    def _type_said(self, words):
+        try:
+            _, exe, title = self.control.front()
+            why = needs_yes("type", exe=exe, title=title, label=self.control.focus_label(), text=words)
+            if why:
+                return self.s_state.emit("error", f"I do not type by voice here ({why}).")
+            self.control.type(words)
+        except Exception as e:
+            self.s_state.emit("error", str(e))
 
     def _hand_over(self, text):
         """Requests go to Claude at once. Other talk waits and goes in one piece, so it costs one request and not twenty."""
@@ -458,6 +491,9 @@ class App(QObject):
         """Something the open microphone picked up."""
         plain = text.lower().strip(" .,!?।\"'")
         if not self.voice.hearing or len(plain) < 2 or plain in NOISE:
+            return
+        if self.s["mode"] != "show" and not (self.tts and self.tts.state() == self.tts.State.Speaking) and self._dictate(text, True):
+            self.cutter.final(text)
             return
         if is_stop(text):                  # works even while it is talking
             self.cutter.final(text)

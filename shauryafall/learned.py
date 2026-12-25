@@ -55,7 +55,7 @@ def save(lines, kind="rule"):
 def add(lesson, replaces="", kind="rule"):
     """Returns False for anything about a private person or a secret, which is never stored."""
     kind = kind if kind in FILES else "rule"
-    if is_private(lesson) or SECRET.search(lesson) or (kind == "word" and "=" not in lesson):
+    if is_private(lesson) or SECRET.search(lesson) or re.search(r"([^\W\d_])\1{3}", lesson) or (kind == "word" and "=" not in lesson):
         return False
     save([x for x in lessons(kind) if x not in (lesson, replaces)] + [lesson], kind)
     return True

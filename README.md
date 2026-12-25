@@ -22,6 +22,8 @@ The model is Nemotron 3.5 Super VL. It is NVIDIA's trial service: it has a speed
 | Press **Esc twice** | Everything stops |
 | Right-click the pill | Hide or show the chat, Claude model and effort, show-only mode, privacy, voice, quit |
 
+**Exact typing:** say "type ..." or "लिखो ..." and the rest of the sentence is typed at the cursor, word by word, without going to the AI. For longer text say "start typing" ("लिखना शुरू करो") and end with "stop typing" ("लिखना बंद करो"). It never presses Enter and does not type into terminals.
+
 Give it several tasks at once, or more while it works: it does them one by one. Say "stop" or press Esc twice to drop them all.
 
 When a task works, it says nothing and is ready for the next one. If you asked a question or something failed, one line shows on the pill. The full text is in the chat window. To hear replies too, right-click the pill and tick "Speak replies".
