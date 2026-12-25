@@ -11,6 +11,7 @@ from concurrent.futures import ThreadPoolExecutor
 import uvicorn
 from mcp.server.fastmcp import FastMCP, Image
 
+from .frames import Frames
 from .away import KEYS, WATCH, Chat, changed, label as ai_label
 from . import learned
 from .config import HOME
@@ -80,7 +81,15 @@ class Server:
         """Set by the brain: what the user said since the task started."""
         return ""
 
+    frames = None
+
+    @staticmethod
+    def busy():
+        """Set by the brain: is a task running."""
+        return False
+
     def start(self):
+        self.frames = Frames(lambda: self.busy())
         inner, want = self.mcp.streamable_http_app(), f"Bearer {self.token}".encode()
 
         async def app(scope, receive, send):
@@ -347,6 +356,7 @@ class Server:
 
         @tool()
         async def wait(seconds: float = 2) -> list:
-            """Wait up to 10 seconds for something to load, then look."""
+            """Wait up to 10 seconds for something to load, then look. Returns sooner once the screen stops changing."""
             async with lock:
-                return await self._see(wait=max(0.2, min(seconds, 10)))
+                await asyncio.to_thread(self.frames.settled, max(0.2, min(seconds, 10)))
+                return await self._see(wait=0)

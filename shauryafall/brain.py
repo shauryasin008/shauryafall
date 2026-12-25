@@ -113,6 +113,7 @@ class Brain:
         cfg, prompt = HOME / "mcp.json", HOME / "prompt.txt"
         cfg.write_text(json.dumps(self.srv.config), "utf-8")
         self.srv.meanwhile = self.meanwhile
+        self.srv.busy = lambda: self.busy
         prompt.write_text(PROMPT + MEANWHILE.format(mark=self.srv.mark), "utf-8")
         self.fresh = True                        # who is who goes in with the first message, not in a file
         env = {k: v for k, v in os.environ.items()

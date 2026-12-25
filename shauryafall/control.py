@@ -538,7 +538,25 @@ class Control:
         self._send(*[self._key(v, 0, ext(v)) for v in vks],
                    *[self._key(v, 0, ext(v) | 2) for v in reversed(vks)])
 
+    @staticmethod
+    def copy_screen():
+        """A screenshot on the clipboard. Windows' own key would also save it as a file."""
+        import win32clipboard
+        with mss.mss() as s:
+            shot = s.grab(s.monitors[1])
+        buf = io.BytesIO()
+        Image.frombytes("RGB", shot.size, shot.bgra, "raw", "BGRX").save(buf, "BMP")     # in memory
+        win32clipboard.OpenClipboard()
+        try:
+            win32clipboard.EmptyClipboard()
+            win32clipboard.SetClipboardData(win32clipboard.CF_DIB, buf.getvalue()[14:])
+        finally:
+            win32clipboard.CloseClipboard()
+
     def press(self, keys, times=1):
+        if norm_keys(keys) == "win+printscreen":
+            self.check()
+            return self.copy_screen()
         vks = []
         for p in norm_keys(keys).split("+"):
             if p in VK:
