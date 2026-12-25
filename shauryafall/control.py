@@ -546,7 +546,14 @@ class Control:
             shot = s.grab(s.monitors[1])
         buf = io.BytesIO()
         Image.frombytes("RGB", shot.size, shot.bgra, "raw", "BGRX").save(buf, "BMP")     # in memory
-        win32clipboard.OpenClipboard()
+        for tries in range(20):              # another program may be holding the clipboard for a moment
+            try:
+                win32clipboard.OpenClipboard()
+                break
+            except Exception:
+                if tries == 19:
+                    raise ControlError("The clipboard is busy. Try again.")
+                time.sleep(0.05)
         try:
             win32clipboard.EmptyClipboard()
             win32clipboard.SetClipboardData(win32clipboard.CF_DIB, buf.getvalue()[14:])

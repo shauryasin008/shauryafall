@@ -9,6 +9,7 @@ FILE = HOME / "settings.json"
 DEFAULTS = {
     "consent": False,          # the user agreed that the screen goes to the engine below
     "engine": None,            # "claude" or "nvidia"; None = ask on the first start
+    "settle_seconds": 1.0,     # the screen must be unchanged this long to count as settled
     "mode": "do",              # "do" acts, "show" only points
     "front_window_only": False,  # black out everything but the window in front
     "ask_less": False,         # True: ask only for private details, money and what cannot be undone

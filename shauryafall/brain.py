@@ -100,6 +100,7 @@ class Brain:
     def __init__(self, server, settings, on_text, on_done):
         self.srv, self.s, self.on_text, self.on_done = server, settings, on_text, on_done
         self.p, self.busy, self.queue, self.last, self.now = None, False, deque(), 0.0, ""
+        self.began = self.since = self.thinking = 0.0
         self.fresh, self.steps, self.used, self.stamp, self.recap = True, 0, 0, None, ""
         self.recent = deque(maxlen=3)
         self.lock = threading.RLock()
@@ -157,6 +158,8 @@ class Brain:
             self.busy, self.last, self.now, self.srv.now = True, time.time(), text, text
             self.srv.c.stop.clear()
             self.steps = 0
+            self.began = self.since = time.perf_counter()
+            self.thinking = 0.0
             self.recent.append(text)
             if (now := learned.stamp()) != self.stamp:      # the user may have edited the training folder
                 self.stamp, self.fresh = now, True
@@ -240,10 +243,16 @@ class Brain:
                 for b in m["message"].get("content", []):
                     if b.get("type") == "tool_use":
                         self.steps += 1
-                        print("  step:", b.get("name", "").split("__")[-1], flush=True)      # never what it was about
+                        took, self.since = time.perf_counter() - self.since, time.perf_counter()
+                        self.thinking += took
+                        print(f"  step: {b.get('name', '').split('__')[-1]} (Claude {took:.1f} s)", flush=True)  # never what it was about
                     if b.get("type") == "text" and b["text"].strip():
                         self.on_text(b["text"].strip())
+            elif m.get("type") == "user":            # a tool has answered: Claude is thinking again
+                self.since = time.perf_counter()
             elif m.get("type") == "result" and self.p is p:
+                now = time.perf_counter()
+                print(f"{time.strftime('%X')} TIME {now - self.began:.1f} s, Claude {self.thinking + now - self.since:.1f} s", flush=True)
                 self._finish(m.get("result") or "", bool(m.get("is_error")))
         p.wait()
         if self.p is p and self.busy:

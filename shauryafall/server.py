@@ -89,7 +89,7 @@ class Server:
         return False
 
     def start(self):
-        self.frames = Frames(lambda: self.busy())
+        self.frames = Frames(lambda: self.busy(), window=lambda: float(self.s.get("settle_seconds", 1.0)))
         inner, want = self.mcp.streamable_http_app(), f"Bearer {self.token}".encode()
 
         async def app(scope, receive, send):
@@ -112,7 +112,9 @@ class Server:
     async def _see(self, note="", wait=0.3):
         await asyncio.sleep(wait)
         self.at = (await self._run(self.c.front))[0]      # keys go to this window or nowhere
+        began = time.perf_counter()
         jpg, text = await self._run(self.c.look)
+        print(f"  capture {(time.perf_counter() - began) * 1000:.0f} ms", flush=True)
         self.seen = jpg
         if said := self.meanwhile():
             note = f"[user-{self.mark}] The user just said, while you were working: {said}\n{note}"
@@ -358,5 +360,8 @@ class Server:
         async def wait(seconds: float = 2) -> list:
             """Wait up to 10 seconds for something to load, then look. Returns sooner once the screen stops changing."""
             async with lock:
-                await asyncio.to_thread(self.frames.settled, max(0.2, min(seconds, 10)))
-                return await self._see(wait=0)
+                stable, changes = await asyncio.to_thread(self.frames.settled, max(0.2, min(seconds, 10)))
+                note = "The screen is still now." if stable else "The screen is still changing."
+                if changes > 1:
+                    note += " It changed several times while you waited, so something may have appeared and gone."
+                return await self._see(note, wait=0)
