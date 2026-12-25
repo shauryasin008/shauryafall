@@ -451,6 +451,15 @@ class App(QObject):
             self.rest.start(4000)
         return True
 
+    def _press_said(self, keys, times):
+        try:
+            _, exe, title = self.control.front()
+            if why := needs_yes("press", exe=exe, title=title, keys=keys, label=self.control.focus_label()):
+                return self.s_state.emit("error", f"I do not press that by voice here ({why}).")
+            self.control.press(keys, times)
+        except Exception as e:
+            self.s_state.emit("error", str(e))
+
     def _type_said(self, words):
         try:
             _, exe, title = self.control.front()
@@ -501,6 +510,13 @@ class App(QObject):
                 self.halt()
             return
         if self.tts and self.tts.state() == self.tts.State.Speaking:
+            return
+        if not self.brain.busy and not self.server.chat and self.s["mode"] != "show" and (keys := quick.instant(text)):
+            print(f"{time.strftime('%X')} INSTANT {keys}", flush=True)
+            self.cutter.final(text)
+            self.stop_flag.clear()
+            times = 3 if keys.startswith("volume") else 1
+            self.server.pool.submit(self._press_said, keys, times)
             return
         self._part(text, more=False)
         if rest := self.cutter.final(text):

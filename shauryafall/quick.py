@@ -41,6 +41,32 @@ def to_open(text):
     return sorted(hits, key=hits.get)
 
 
+# Whole sentences that are one key press. They are done at once, without asking the model. Nothing here sends or deletes.
+_DO = r"(?: (?:करो|कर दो|करदो|कर|karo|kar do))?"
+INSTANT = [(re.compile(rf"(?:please )?(?:{words})[\s.!,।]*", re.I), keys) for words, keys in (
+    (rf"scroll down|(?:थोड़ा )?(?:नीचे|निचे|neeche|niche) (?:scroll|स्क्रॉल){_DO}|(?:scroll|स्क्रॉल) (?:नीचे|निचे|down){_DO}", "pagedown"),
+    (rf"scroll up|(?:थोड़ा )?(?:ऊपर|upar|uper) (?:scroll|स्क्रॉल){_DO}|(?:scroll|स्क्रॉल) (?:ऊपर|up){_DO}", "pageup"),
+    (rf"go back|पीछे जाओ|peeche jao|back जाओ", "alt+left"),
+    (rf"refresh(?: (?:the )?page)?{_DO}|रिफ्रेश{_DO}", "f5"),
+    (rf"copy(?: (?:this|it))?{_DO}|कॉपी{_DO}", "ctrl+c"),
+    (rf"paste(?: it)?{_DO}|पेस्ट{_DO}", "ctrl+v"),
+    (rf"undo(?: (?:that|it))?{_DO}", "ctrl+z"),
+    (rf"select all{_DO}", "ctrl+a"),
+    (rf"volume up|(?:volume|आवाज़|आवाज) (?:बढ़ाओ|बढ़ा दो|badhao)", "volumeup"),
+    (rf"volume down|(?:volume|आवाज़|आवाज) (?:कम|घटाओ|kam){_DO}", "volumedown"),
+    (rf"mute{_DO}|म्यूट{_DO}", "mute"),
+    (rf"(?:pause|play|resume) (?:the )?(?:video|music|song)|(?:video|गाना|gana) (?:रोको|roko|चलाओ|chalao)", "playpause"),
+    (rf"minimi[sz]e(?: (?:this|the window))?{_DO}", "win+down"),
+    (rf"(?:take (?:a )?)?screenshot(?: (?:लो|ले लो|lo|le lo))?|स्क्रीनशॉट(?: (?:लो|ले लो))?", "win+printscreen"),
+)]
+
+
+def instant(text):
+    """The key to press when the whole sentence is one simple command, else None."""
+    text = text.strip()
+    return next((keys for rx, keys in INSTANT if rx.fullmatch(text)), None)
+
+
 # Said to the PC, most likely: something to do, a question, or something to remember.
 ORDER = re.compile(
     r"खोल|ओपन|चला|दबा|जाके|जाकर|जाओ|मैसेज|लिख|बोल|भेज|बता|दिखा|बंद|हटा|मिटा|सर्च|ढूं|ढूँ|स्क्रीन|कॉपी|पेस्ट|कॉल|लगा|कर ?दो|कर ?दे|करो|"

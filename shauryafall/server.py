@@ -73,6 +73,13 @@ class Server:
         return {"mcpServers": {"fall": {"type": "http", "url": f"http://127.0.0.1:{self.port}/mcp",
                                         "headers": {"Authorization": f"Bearer {self.token}"}}}}
 
+    mark = secrets.token_hex(4)            # shows a note in a tool result is from the app, not from the screen
+
+    @staticmethod
+    def meanwhile():
+        """Set by the brain: what the user said since the task started."""
+        return ""
+
     def start(self):
         inner, want = self.mcp.streamable_http_app(), f"Bearer {self.token}".encode()
 
@@ -93,11 +100,13 @@ class Server:
     async def _run(self, fn, *a):
         return await asyncio.get_running_loop().run_in_executor(self.pool, fn, *a)
 
-    async def _see(self, note="", wait=0.6):
+    async def _see(self, note="", wait=0.3):
         await asyncio.sleep(wait)
         self.at = (await self._run(self.c.front))[0]      # keys go to this window or nowhere
         jpg, text = await self._run(self.c.look)
         self.seen = jpg
+        if said := self.meanwhile():
+            note = f"[user-{self.mark}] The user just said, while you were working: {said}\n{note}"
         return [f"{note}\n{text}" if note else text, Image(data=jpg, format="jpeg")]
 
     def _may_act(self):
@@ -153,7 +162,7 @@ class Server:
 
     async def _fly(self, t, label):
         self.ui.fly(t.x, t.y, label)
-        await asyncio.sleep(0.42)
+        await asyncio.sleep(0.25)
         self.c.check()
 
     def _tools(self):
@@ -261,7 +270,7 @@ class Server:
                         raise ControlError("The user said no.")
                 self.ui.state("working", f"Open {name}")
                 got = await run(c.open, name)
-                return await self._see(f"Opened {got}. If it is still loading, use wait.", 2.0)
+                return await self._see(f"Opened {got}. If it is still loading, use wait.", 1.4)
 
         @tool()
         async def note(question: str, answer: str, about_partner: bool, kind: str = "question") -> str:
