@@ -161,6 +161,7 @@ class App(QObject):
                 time.sleep(0.8)
                 self.s_state.emit("thinking", "Setting up speech, one time (500 MB). You can already type.")
             self.voice.load()
+            self.control.load_apps()             # so "open X" needs no model
             if first and not self.brain.busy:
                 self.s_state.emit("ready", "")
         except Exception as e:
@@ -430,7 +431,7 @@ class App(QObject):
             self.opened_at[n] = time.time()
             print(f"{time.strftime('%X')} QUICK {n}", flush=True)
             threading.Thread(target=self._open_now, args=(n,), daemon=True).start()     # not behind Claude's own steps
-        if more and (got := self.cutter.part(text)):
+        if more and (got := self.cutter.part(text)) and not self._direct(got):
             self._hand_over(got)
 
     def _dictate(self, text, final):
@@ -488,6 +489,23 @@ class App(QObject):
         print(f"{time.strftime('%X')} PART, {len(text.split())} words", flush=True)
         self.run(text, heard=True)
 
+    def _direct(self, text):
+        """An order clear enough to need no model: open an app, search, or a usual next step. True when done here."""
+        if self.brain.busy or self.server.chat or self.s["mode"] == "show":
+            return False
+        if app := quick.open_app(text, self.control.apps):
+            self.opened.append(app)
+            job, what = (self.control.open, app), "open"
+        else:
+            title = self.control.front_title()
+            if not (step := quick.next_step(text, title) or quick.search(text, title)):
+                return False
+            job, what = (self._go, *step), "next"
+        print(f"{time.strftime('%X')} DIRECT {what}", flush=True)       # never what was searched for
+        self.stop_flag.clear()
+        self.server.pool.submit(*job)
+        return True
+
     def _go(self, site, url):
         """Take the tab in front to another page of the same site. No new tab."""
         try:
@@ -534,12 +552,8 @@ class App(QObject):
             times = 3 if keys.startswith("volume") else 1
             self.server.pool.submit(self._press_said, keys, times)
             return
-        if not self.brain.busy and not self.server.chat and self.s["mode"] != "show" \
-                and (step := quick.next_step(text, self.control.front_title())):
-            print(f"{time.strftime('%X')} NEXT {step[1]}", flush=True)
+        if self._direct(text):
             self.cutter.final(text)
-            self.stop_flag.clear()
-            self.server.pool.submit(self._go, *step)
             return
         self._part(text, more=False)
         if rest := self.cutter.final(text):

@@ -1,5 +1,6 @@
 """Open apps and sites the moment they are named, before the sentence is over. It only ever opens things."""
 import re
+from urllib.parse import quote_plus
 
 SITES = {
     "instagram": ("insta(?:gram)?|इंस्टा(?:ग्राम)?", "https://www.instagram.com"),
@@ -9,6 +10,11 @@ SITES = {
     "gmail": ("gmail|जीमेल", "https://mail.google.com"),
     "chatgpt": ("chat ?gpt", "https://chatgpt.com"),
     "g hub": ("(?:logitech )?(?:g[ -]?hub|जी ?हब)", "G HUB"),
+    "github": ("git ?hub|गिटहब|गिट हब", "https://github.com"),
+    "netflix": ("netflix|नेटफ्लिक्स", "https://www.netflix.com"),
+    "amazon": ("amazon|अमेज़न|अमेजन", "https://www.amazon.in"),
+    "flipkart": ("flipkart|फ्लिपकार्ट", "https://www.flipkart.com"),
+    "facebook": ("facebook|फेसबुक", "https://www.facebook.com"),
     "google": ("google|गूगल", "https://www.google.com"),
     "browser": ("(?:default )?browser|ब्राउज़र|ब्राउजर", None),
     "chrome": ("(?:google )?chrome|क्रोम", "Google Chrome"),
@@ -82,6 +88,30 @@ def next_step(text, title):
     from .control import shows
     text = text.strip()
     return next(((site, url) for rx, site, url in NEXT if rx.fullmatch(text) and shows(title, site)), None)
+
+
+_OPEN = re.compile(r"(?:please )?(?:(?:open|launch) (?P<a>.+?)(?: app)?|(?P<b>.+?) (?:खोलो|खोल दो|खोल दे|kholo|khol do))[\s.!,।]*", re.I)
+_SEARCH = re.compile(r"(?:please )?(?:search(?: for)? (?P<a>.+?)|(?P<b>.+?) (?:search|सर्च) (?:करो|कर दो|karo))[\s.!,।]*", re.I)
+_MORE = re.compile(r"(?<!\S)(?:and|then|और|फिर|aur|phir)(?!\S)", re.I)      # a longer order: that one needs the model
+SEARCHES = (("YouTube", "youtube.com/results?search_query="), ("Google", "google.com/search?q="))
+
+
+def open_app(text, apps):
+    """The installed app when the whole sentence only says to open it, by its full name (or without the maker's name)."""
+    if not (m := _OPEN.fullmatch(text.strip())):
+        return None
+    said = (m["a"] or m["b"]).strip().lower()
+    return next((a for a in apps or () if said in (a.lower(), re.sub(r"^(?:microsoft|logitech|google) ", "", a.lower()))), None)
+
+
+def search(text, title):
+    """(site, address) for a plain search while YouTube or Google is in front."""
+    from .control import shows
+    m = _SEARCH.fullmatch(text.strip())
+    if not m or _MORE.search(text):
+        return None
+    words = quote_plus((m["a"] or m["b"]).strip())
+    return next(((site, url + words) for site, url in SEARCHES if shows(title, site)), None)
 
 
 def instant(text):

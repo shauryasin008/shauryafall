@@ -681,6 +681,14 @@ class Control:
         u32.GetWindowTextW(u32.GetForegroundWindow(), b, 300)
         return b.value
 
+    def load_apps(self):
+        """The Start menu, read once."""
+        if self.apps is None:
+            out = subprocess.run(
+                ["powershell", "-NoProfile", "-Command",
+                 "[Console]::OutputEncoding=[Text.Encoding]::UTF8; Get-StartApps | % { $_.Name + \"`t\" + $_.AppID }"],
+                capture_output=True, encoding="utf-8", errors="replace", timeout=30, creationflags=0x08000000).stdout
+            self.apps = dict(l.split("\t", 1) for l in out.splitlines() if "\t" in l)
     def open(self, name):
         """Open a Start menu app or an http(s) address. Nothing else can be run. What is open already is only brought up."""
         if got := self.reuse(name):
@@ -694,12 +702,7 @@ class Control:
         if name == "browser":
             subprocess.Popen([default_browser()])
             return "the default browser"
-        if self.apps is None:
-            out = subprocess.run(
-                ["powershell", "-NoProfile", "-Command",
-                 "[Console]::OutputEncoding=[Text.Encoding]::UTF8; Get-StartApps | % { $_.Name + \"`t\" + $_.AppID }"],
-                capture_output=True, encoding="utf-8", errors="replace", timeout=30, creationflags=0x08000000).stdout
-            self.apps = dict(l.split("\t", 1) for l in out.splitlines() if "\t" in l)
+        self.load_apps()
         q = name.lower().strip()
         hits = sorted((a for a in self.apps if q in a.lower()),
                       key=lambda a: (a.lower() != q, not a.lower().startswith(q), len(a)))
