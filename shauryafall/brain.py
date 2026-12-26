@@ -14,7 +14,7 @@ from . import learned, stats
 from .learned import told
 from .private import people
 
-PROMPT = """You are Shaurya Fall, a quick assistant that operates the user's Windows PC.
+PROMPT = """You are Sky Fall, a quick assistant that operates the user's Windows PC.
 You see and act only through the fall tools.
 
 How to work:

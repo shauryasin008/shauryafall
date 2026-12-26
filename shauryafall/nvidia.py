@@ -48,7 +48,7 @@ class ApiError(Exception):
 def save_key(key):
     import win32crypt
     HOME.mkdir(parents=True, exist_ok=True)
-    KEY_FILE.write_bytes(win32crypt.CryptProtectData(key.encode(), "Shaurya Fall", None, None, None, 0))
+    KEY_FILE.write_bytes(win32crypt.CryptProtectData(key.encode(), "Sky Fall", None, None, None, 0))
 
 
 def load_key():
@@ -63,7 +63,7 @@ def explain(status, body=""):
     if status in (401, 403):
         return "NVIDIA did not accept the key. Check it, or make a new one."
     if status == 404:
-        return "NVIDIA no longer offers this model. Shaurya Fall needs an update."
+        return "NVIDIA no longer offers this model. Sky Fall needs an update."
     if status == 429:
         return "NVIDIA's free limit is reached for now. Wait a minute and try again."
     if status >= 500:

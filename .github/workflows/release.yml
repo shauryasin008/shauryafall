@@ -1,4 +1,4 @@
-# Push a tag like v0.2.0 to build ShauryaFallSetup.exe and put it on the Releases page.
+# Push a tag like v0.2.0 to build SkyFallSetup.exe and put it on the Releases page.
 name: release
 on:
   push:
@@ -28,9 +28,9 @@ jobs:
       - name: Install it and check that it runs
         shell: pwsh
         run: |
-          $p = Start-Process out\ShauryaFallSetup.exe -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES" -Wait -PassThru
+          $p = Start-Process out\SkyFallSetup.exe -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES" -Wait -PassThru
           if ($p.ExitCode) { exit 1 }
-          $exe = "$env:LOCALAPPDATA\Programs\Shaurya Fall\Shaurya Fall.exe"
+          $exe = "$env:LOCALAPPDATA\Programs\Sky Fall\Sky Fall.exe"
           $p = Start-Process $exe -ArgumentList "--selftest","--offline" -PassThru
           if (-not $p.WaitForExit(300000)) { $p.Kill(); Write-Host "timed out" }
           Get-Content "$HOME\.shauryafall\app.log" -Tail 30
@@ -40,6 +40,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          (Get-FileHash out\ShauryaFallSetup.exe).Hash
+          (Get-FileHash out\SkyFallSetup.exe).Hash
           $kind = if ($env:GITHUB_REF_NAME -match "-") { "--prerelease" } else { "--latest" }
-          gh release create $env:GITHUB_REF_NAME $kind out\ShauryaFallSetup.exe --title "Shaurya Fall $env:GITHUB_REF_NAME" --notes "Download ShauryaFallSetup.exe and double-click it. The first start asks for a free NVIDIA key. Windows may warn that the publisher is unknown, because the app is not signed."
+          gh release create $env:GITHUB_REF_NAME $kind out\SkyFallSetup.exe --title "Sky Fall $env:GITHUB_REF_NAME" --notes "Download SkyFallSetup.exe and double-click it. The first start asks for a free NVIDIA key. Windows may warn that the publisher is unknown, because the app is not signed."

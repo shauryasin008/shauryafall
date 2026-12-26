@@ -34,7 +34,7 @@ class Setup(QDialog):
     def __init__(self, check=check_key, save=save_key):
         super().__init__(None, Qt.WindowStaysOnTopHint)
         self.check, self.save, self.engine = check, save, None
-        self.setWindowTitle("Set up Shaurya Fall")
+        self.setWindowTitle("Set up Sky Fall")
         self.setFixedWidth(500)
         self.setStyleSheet(
             "QDialog{background:#15171C} QLabel{color:#F4F1EA} QLabel#soft{color:#9BA1AB}"
@@ -109,7 +109,7 @@ class Pick(QDialog):
     def __init__(self, has_claude):
         super().__init__(None, Qt.WindowStaysOnTopHint)
         self.engine = None
-        self.setWindowTitle("Set up Shaurya Fall")
+        self.setWindowTitle("Set up Sky Fall")
         self.setFixedWidth(500)
         self.setStyleSheet(
             "QDialog{background:#15171C} QLabel{color:#F4F1EA} QLabel#soft{color:#9BA1AB}"

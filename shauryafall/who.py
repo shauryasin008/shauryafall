@@ -68,7 +68,7 @@ class Who:
         if (each @ each.T).min() < 0.35:       # two moments that do not sound like the same person
             raise ValueError("That sounded like more than one person. Try again somewhere quiet.")
         import win32crypt
-        PRINT.write_bytes(win32crypt.CryptProtectData(me.astype("float32").tobytes(), "Shaurya Fall", None, None, None, 0))
+        PRINT.write_bytes(win32crypt.CryptProtectData(me.astype("float32").tobytes(), "Sky Fall", None, None, None, 0))
         self.me = me
 
     def forget(self):

@@ -47,7 +47,7 @@ NOISE = {"you", "thank you", "thanks", "thanks for watching", "thank you for wat
 MINE = "(own voice) "          # after HEARD: the voice was checked and is the user's
 NUDGE = ("You did nothing with that last part, but it was the user's own voice and sounds like a request to you. If it is, do it now, or ask "
          "in one short sentence for what is missing. If it was said to another person, reply IGNORE.")
-CONSENT = ("While it works on a request, Shaurya Fall sends pictures of your main screen, the names of the "
+CONSENT = ("While it works on a request, Sky Fall sends pictures of your main screen, the names of the "
            "buttons on it and your request to Claude (Anthropic), using your own Claude sign-in. That can "
            "include anything visible, so close private windows first.\n\nYour voice is turned into text on "
            "this PC. The recording is not sent.\n\nPress Esc twice at any time to stop.\n\nIs that OK?")
@@ -142,7 +142,7 @@ class App(QObject):
         self.menu.aboutToShow.connect(self._fill_menu)
         self._fill_menu()
         self.tray = QSystemTrayIcon(QIcon(pm), self)
-        self.tray.setToolTip("Shaurya Fall")
+        self.tray.setToolTip("Sky Fall")
         self.tray.setContextMenu(self.menu)
         self.tray.show()
         threading.Thread(target=self._warm, daemon=True).start()
@@ -169,7 +169,7 @@ class App(QObject):
 
     def _hello(self):
         if not self.s["consent"]:
-            if QMessageBox.question(None, "Shaurya Fall", CONSENT) != QMessageBox.Yes:
+            if QMessageBox.question(None, "Sky Fall", CONSENT) != QMessageBox.Yes:
                 return self.quit()
             self.s.put("consent", True)
         self._welcome()
@@ -730,7 +730,7 @@ class App(QObject):
 
     def _lessons(self):
         from PySide6.QtWidgets import QInputDialog
-        text, ok = QInputDialog.getMultiLineText(None, "What I have learned - Shaurya Fall",
+        text, ok = QInputDialog.getMultiLineText(None, "What I have learned - Sky Fall",
                                                  "One rule on each line. Edit or delete any of them.", "\n".join(learned.lessons()))
         if ok:
             learned.save(text.splitlines())
@@ -794,7 +794,7 @@ def main():
     qt.setQuitOnLastWindowClosed(False)
     lock = QLockFile(str(HOME / "app.lock"))
     if not lock.tryLock(100):
-        QMessageBox.information(None, "Shaurya Fall", "Shaurya Fall is already running.")
+        QMessageBox.information(None, "Sky Fall", "Sky Fall is already running.")
         return 0
     settings = Settings()
     engine = choose(settings)

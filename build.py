@@ -1,4 +1,4 @@
-"""Make "Shaurya Fall.exe", put it in your user folder and add a Desktop shortcut.
+"""Make "Sky Fall.exe", put it in your user folder and add a Desktop shortcut.
 Run: python build.py [--no-install | --install-only]"""
 import os
 import shutil
@@ -9,8 +9,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).parent
 WORK = Path(tempfile.gettempdir()) / "shauryafall-build"   # outside OneDrive, it is large
-APP = Path.home() / "ShauryaFall"
-NAME = "Shaurya Fall"
+APP = Path.home() / "SkyFall"
+NAME = "Sky Fall"
 
 
 def icon(path):

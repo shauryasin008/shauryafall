@@ -332,7 +332,7 @@ class Control:
             raise ControlError("Give an element id, or both x and y.")
         h = u32.GetAncestor(u32.WindowFromPoint(w.POINT(px, py)), 2)
         if guard and h and self.pid(h) == os.getpid():
-            raise ControlError("That is Shaurya Fall's own window. It is off limits.")
+            raise ControlError("That is Sky Fall's own window. It is off limits.")
         if el:
             f = u32.GetForegroundWindow()
             if h and f and self.pid(h) != self.pid(f):

@@ -15,7 +15,7 @@ START = [("Mummy", False), ("Papa", False), ("Best friend", False), ("Friend", F
 
 def _crypt(data: bytes) -> bytes:
     import win32crypt
-    return win32crypt.CryptProtectData(data, "Shaurya Fall", None, None, None, 0)
+    return win32crypt.CryptProtectData(data, "Sky Fall", None, None, None, 0)
 
 
 def load():

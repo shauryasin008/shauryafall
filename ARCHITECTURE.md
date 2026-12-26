@@ -1,4 +1,4 @@
-# How Shaurya Fall works
+# How Sky Fall works
 
 1. `voice.py` turns speech into text on this PC.
 2. Exact typing (`dictate.py`) and one-key commands (`quick.py`) run at once, without the AI.

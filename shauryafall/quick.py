@@ -123,10 +123,10 @@ def instant(text):
 # Said to the PC, most likely: something to do, a question, or something to remember.
 ORDER = re.compile(
     r"खोल|ओपन|चला|दबा|जाके|जाकर|जाओ|मैसेज|लिख|बोल|भेज|बता|दिखा|बंद|हटा|मिटा|सर्च|ढूं|ढूँ|स्क्रीन|कॉपी|पेस्ट|कॉल|लगा|कर ?दो|कर ?दे|करो|"
-    r"याद रख|नोट|क्या|कौन|कब|कहाँ|कहां|कितन|कैसे|क्यों|शौर्य|"
+    r"याद रख|नोट|क्या|कौन|कब|कहाँ|कहां|कितन|कैसे|क्यों|स्काई ?फॉल|"
     r"\b(?:open|close|launch|go to|click|press|scroll|play|pause|switch|minimi[sz]e|maximi[sz]e|search|find|show|tell|say|write|type|send|"
     r"message|text|reply|call|copy|paste|delete|remove|make|create|turn|set|take|screenshot|remember|note|important|"
-    r"what|who|when|where|which|how|why|shaurya|khol\w*|kar ?do|karo|karde|bolo|bhej\w*|likh\w*|bata\w*|dikha\w*|band)\b", re.I)
+    r"what|who|when|where|which|how|why|sky ?fall|khol\w*|kar ?do|karo|karde|bolo|bhej\w*|likh\w*|bata\w*|dikha\w*|band)\b", re.I)
 
 
 def order(text):

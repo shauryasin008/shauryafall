@@ -77,7 +77,7 @@ class CodexBrain(Brain):
             cwd=HOME, env=env, encoding="utf-8", errors="replace", creationflags=0x08000000)
         threading.Thread(target=self._read, args=(p,), daemon=True).start()
         threading.Thread(target=self._drain, args=(p,), daemon=True).start()
-        self._ask(p, "initialize", {"clientInfo": {"name": "shauryafall", "title": "Shaurya Fall", "version": "1"}})
+        self._ask(p, "initialize", {"clientInfo": {"name": "shauryafall", "title": "Sky Fall", "version": "1"}})
 
     def _drain(self, p):
         for line in p.stderr:

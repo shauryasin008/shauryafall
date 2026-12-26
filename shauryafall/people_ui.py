@@ -16,7 +16,7 @@ class People(QDialog):
     def __init__(self, on_saved=lambda: None):
         super().__init__(None, Qt.WindowStaysOnTopHint)
         self.on_saved = on_saved
-        self.setWindowTitle("People - Shaurya Fall")
+        self.setWindowTitle("People - Sky Fall")
         self.resize(1040, 560)
         self.setStyleSheet(
             "QDialog{background:#15171C} QLabel{color:#F4F1EA} QLabel#soft{color:#9BA1AB}"

@@ -1,10 +1,10 @@
-# Shaurya Fall
+# Sky Fall
 
 Talk to your Windows PC. AI moves the arrow.
 
 ## Start (free, with NVIDIA)
 
-1. Download `ShauryaFallSetup.exe` from the [latest release](../../releases/latest) and double-click it. Windows may say "unknown publisher", because the app is not signed: choose **More info**, then **Run anyway**, only if you got it from this page.
+1. Download `SkyFallSetup.exe` from the [latest release](../../releases/latest) and double-click it. Windows may say "unknown publisher", because the app is not signed: choose **More info**, then **Run anyway**, only if you got it from this page.
 2. The first start asks which AI to use: Claude or NVIDIA. For NVIDIA it then asks for a free key from [build.nvidia.com](https://build.nvidia.com/settings/api-keys). Paste it. Use your own key, never someone else's.
 3. It downloads the speech model by itself (about 500 MB, one time) and is ready.
 
@@ -12,7 +12,7 @@ The model is Nemotron 3.5 Super VL. It is NVIDIA's trial service: it has a speed
 
 **With Claude instead:** install [Claude Code](https://claude.com/claude-code), sign in, and choose "Claude" on the first start. There is no API key; it uses your plan's normal limits.
 
-**From source:** install uv (`winget install astral-sh.uv`), then double-click `Shaurya Fall.cmd`.
+**From source:** install uv (`winget install astral-sh.uv`), then double-click `Sky Fall.cmd`.
 
 | Do this | What happens |
 |---|---|
