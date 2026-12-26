@@ -24,6 +24,10 @@ CloseApplications=yes
 
 [InstallDelete]
 Type: filesandordirs; Name: "{app}\_internal"
+; the app was called Shaurya Fall before v0.4.0
+Type: files; Name: "{app}\Shaurya Fall.exe"
+Type: files; Name: "{autodesktop}\Shaurya Fall.lnk"
+Type: files; Name: "{autoprograms}\Shaurya Fall.lnk"
 
 [Files]
 Source: "{#Work}\dist\Sky Fall\*"; DestDir: "{app}"; Flags: recursesubdirs ignoreversion

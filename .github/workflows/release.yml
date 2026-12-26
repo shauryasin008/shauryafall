@@ -42,4 +42,4 @@ jobs:
         run: |
           (Get-FileHash out\SkyFallSetup.exe).Hash
           $kind = if ($env:GITHUB_REF_NAME -match "-") { "--prerelease" } else { "--latest" }
-          gh release create $env:GITHUB_REF_NAME $kind out\SkyFallSetup.exe --title "Sky Fall $env:GITHUB_REF_NAME" --notes "Download SkyFallSetup.exe and double-click it. The first start asks for a free NVIDIA key. Windows may warn that the publisher is unknown, because the app is not signed."
+          gh release create $env:GITHUB_REF_NAME $kind out\SkyFallSetup.exe --title "Sky Fall $env:GITHUB_REF_NAME" --notes "Download SkyFallSetup.exe and double-click it. The first start asks which AI to use: Claude, ChatGPT or a free NVIDIA key. Windows may warn that the publisher is unknown, because the app is not signed."
